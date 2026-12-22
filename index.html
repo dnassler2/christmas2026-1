@@ -883,14 +883,21 @@
           Math.sin(t * 0.11 + 2.6) * 0.9;
         const gustWave = Math.max(
           0,
-          Math.pow(0.5 + 0.5 * Math.sin(t * 0.38 + Math.sin(t * 0.19) * 1.4), 2.4)
+          Math.pow(0.5 + 0.5 * Math.sin(t * 0.38 + Math.sin(t * 0.19) * 1.4), 2.1)
+        );
+        // Occasional sharper puff/gust burst for expressive, dramatic flame flickers
+        const gustBurst = Math.pow(
+          Math.max(0, Math.sin(t * 0.62 + Math.sin(t * 0.23) * 1.8)),
+          4.5
         );
         const eddy = 0.72 + 0.28 * softNoise(t * 0.95 + 3.2);
-        const baseWind = state.draft * 0.92;
-        const windSpeed = baseWind * (0.28 + 0.95 * gustWave) * eddy + (state.draft > 0.01 ? 0.035 * (0.5 + 0.5 * softNoise(t * 1.2)) : 0);
+        const baseWind = state.draft * 1.05;
+        const windSpeed =
+          baseWind * (0.28 + 0.95 * gustWave + 1.15 * gustBurst) * eddy +
+          (state.draft > 0.01 ? 0.045 * (0.5 + 0.5 * softNoise(t * 1.25)) : 0);
 
         state.wind.angle = windAngle;
-        state.wind.gust = gustWave;
+        state.wind.gust = Math.min(1.6, gustWave + gustBurst * 0.9);
         state.wind.speed = windSpeed;
         state.wind.x = Math.cos(windAngle) * windSpeed;
         state.wind.z = Math.sin(windAngle) * windSpeed;
@@ -908,56 +915,62 @@
 
           // Spatially delayed breeze so a gust sweeps across the candles one side to the other
           const windProj = c.x * Math.cos(windAngle) + c.z * Math.sin(windAngle);
-          const sweepPhase = t * 1.35 - windProj * 0.85;
+          const sweepPhase = t * 1.45 - windProj * 0.9;
           const localGust =
-            0.55 +
-            0.45 * Math.sin(sweepPhase) +
-            0.22 * softNoise(t * 2.4 + c.phase * 1.1);
+            0.52 +
+            0.52 * Math.sin(sweepPhase) +
+            0.28 * softNoise(t * 2.6 + c.phase * 1.1);
           const localMag = Math.max(0, windSpeed * localGust);
-          const localDirAngle = windAngle + softNoise(t * 1.15 + c.phase * 1.7) * 0.42;
+          const localDirAngle = windAngle + softNoise(t * 1.25 + c.phase * 1.7) * 0.48;
 
           c.localWindX = Math.cos(localDirAngle) * localMag;
           c.localWindZ = Math.sin(localDirAngle) * localMag;
-          c.gustPulse = Math.min(1.5, localMag * 2.1);
+          c.gustPulse = Math.min(2.0, localMag * 2.4 + gustBurst * 0.55);
 
-          // Organic multi-frequency flicker & lively micro-flutter during gusts
+          // Organic multi-frequency flicker with exaggerated surges & dips when gusts blow
           const baseFlicker =
-            0.93 +
-            0.065 * softNoise(t * 5.2 + c.phase) +
-            0.035 * softNoise(t * 13.7 + c.phase * 2.1);
+            0.94 +
+            0.075 * softNoise(t * 5.2 + c.phase) +
+            0.045 * softNoise(t * 13.7 + c.phase * 2.1);
           const flutter =
-            (0.05 + localMag * 0.36) * softNoise(t * 18.5 + c.phase * 3.1);
-          c.flicker = Math.max(0.62, Math.min(1.26, baseFlicker + flutter));
+            (0.065 + localMag * 0.62) * softNoise(t * 19.5 + c.phase * 3.1);
+          const flareDip =
+            gustBurst * state.draft * 0.48 * Math.sin(t * 14.2 + c.phase * 1.9);
+          c.flicker = Math.max(0.42, Math.min(1.48, baseFlicker + flutter + flareDip));
 
-          // Flame height stretches gracefully upward in calm moments & compresses slightly when bent by wind
-          const calmStretch = 1.0 + 0.08 * softNoise(t * 4.1 + c.phase * 1.5);
+          // Flame stretches dramatically upward in recovery & ducks slightly when blown sideways
+          const calmStretch = 1.0 + 0.1 * softNoise(t * 4.1 + c.phase * 1.5);
           const windLean = Math.hypot(c.swayX, c.swayZ);
-          const targetStretch = Math.max(0.76, Math.min(1.24, calmStretch - windLean * 0.16 + Math.abs(flutter) * 0.18));
-          c.stretch += (targetStretch - c.stretch) * Math.min(1, dt * 10);
+          const targetStretch = Math.max(
+            0.66,
+            Math.min(1.42, calmStretch - windLean * 0.18 + Math.abs(flutter) * 0.34 + gustBurst * state.draft * 0.18)
+          );
+          c.stretch += (targetStretch - c.stretch) * Math.min(1, dt * 12);
 
-          // Spring-damped flame tip sway so gusts produce a realistic whip & settle back smoothly
+          // Spring-damped flame tip sway so gusts produce a lively whip & rebound smoothly
           const targetSwayX =
-            c.localWindX * 1.48 +
-            (0.065 + localMag * 0.14) * softNoise(t * 6.8 + c.phase);
+            c.localWindX * 2.05 +
+            (0.08 + localMag * 0.28) * softNoise(t * 7.4 + c.phase);
           const targetSwayZ =
-            c.localWindZ * 1.48 +
-            (0.045 + localMag * 0.12) * softNoise(t * 5.9 + c.phase * 1.8 + 1.2);
+            c.localWindZ * 2.05 +
+            (0.055 + localMag * 0.22) * softNoise(t * 6.3 + c.phase * 1.8 + 1.2);
 
-          const stiffness = 62;
-          const damping = 9.5;
+          const stiffness = 68;
+          const damping = 7.8;
           c.swayVelX += ((targetSwayX - c.swayX) * stiffness - c.swayVelX * damping) * dt;
           c.swayVelZ += ((targetSwayZ - c.swayZ) * stiffness - c.swayVelZ * damping) * dt;
-          c.swayX = Math.max(-0.95, Math.min(0.95, c.swayX + c.swayVelX * dt));
-          c.swayZ = Math.max(-0.95, Math.min(0.95, c.swayZ + c.swayVelZ * dt));
+          c.swayX = Math.max(-1.28, Math.min(1.28, c.swayX + c.swayVelX * dt));
+          c.swayZ = Math.max(-1.28, Math.min(1.28, c.swayZ + c.swayVelZ * dt));
 
           // Lower-flame belly leans less than the tip for a natural curved teardrop shape
-          c.midSwayX += (c.swayX * 0.36 - c.midSwayX) * Math.min(1, dt * 14);
-          c.midSwayZ += (c.swayZ * 0.36 - c.midSwayZ) * Math.min(1, dt * 14);
+          c.midSwayX += (c.swayX * 0.4 - c.midSwayX) * Math.min(1, dt * 15);
+          c.midSwayZ += (c.swayZ * 0.4 - c.midSwayZ) * Math.min(1, dt * 15);
 
           totalHeat += c.intensity * c.flicker;
 
-          // Emit rising thermal particles from lit candles
-          if (c.intensity > 0.25 && Math.random() < dt * (state.showAirflow ? 10.5 : 3.4) * c.intensity) {
+          // Emit rising thermal particles (slightly denser during breezy gusts)
+          const emitRate = (state.showAirflow ? 10.5 : 3.4) + localMag * 6.5;
+          if (c.intensity > 0.25 && Math.random() < dt * emitRate * c.intensity) {
             spawnHeatParticle(c);
           }
 
@@ -1928,40 +1941,42 @@
           const inten = c.intensity;
           const fl = c.flicker;
           const stretch = c.stretch || 1;
-          const lean = Math.min(1, Math.hypot(c.swayX, c.swayZ));
+          const lean = Math.min(1.3, Math.hypot(c.swayX, c.swayZ));
 
-          const flameH = scale * (0.29 + 0.055 * fl) * stretch * (0.35 + 0.65 * inten);
-          const flameW = scale * (0.072 - lean * 0.008) * (0.5 + 0.5 * inten);
-          const midOffset = c.midSwayX * scale * 0.13;
-          const tipOffset = c.swayX * scale * 0.19;
-          const tipDrop = lean * lean * scale * 0.032; // Tall flame tips arc slightly downward when blown sideways
+          const flameH = scale * (0.29 + 0.065 * fl) * stretch * (0.35 + 0.65 * inten);
+          const flameW = scale * (0.072 - Math.min(0.014, lean * 0.011)) * (0.5 + 0.5 * inten);
+          const midOffset = c.midSwayX * scale * 0.16;
+          const tipOffset = c.swayX * scale * 0.25;
+          const tipDrop = lean * lean * scale * 0.056; // Strong gusts arc flame tips dramatically sideways
 
           ctx.save();
           ctx.globalCompositeOperation = "screen";
 
-          // 1. Wide soft ambient radial glow (subtly dances with the flame tip)
-          const glowR = scale * (1.28 + 0.28 * fl) * inten;
+          // 1. Wide soft ambient radial glow (dances & pulses more vividly with gusts)
+          const glowR = scale * (1.22 + 0.38 * fl) * inten;
           const glow = ctx.createRadialGradient(
-            wickTipX + tipOffset * 0.4,
+            wickTipX + tipOffset * 0.44,
             wickTipY - flameH * 0.46 + tipDrop * 0.4,
             0,
-            wickTipX + midOffset * 0.3,
+            wickTipX + midOffset * 0.32,
             wickTipY - flameH * 0.42,
             glowR
           );
-          glow.addColorStop(0, `rgba(255, 200, 106, ${(0.32 + 0.06 * fl) * inten})`);
-          glow.addColorStop(0.28, `rgba(255, 144, 48, ${0.15 * inten})`);
-          glow.addColorStop(0.65, `rgba(218, 86, 22, ${0.045 * inten})`);
+          glow.addColorStop(0, `rgba(255, 200, 106, ${Math.min(0.52, (0.24 + 0.13 * fl) * inten)})`);
+          glow.addColorStop(0.28, `rgba(255, 144, 48, ${Math.min(0.26, (0.12 + 0.06 * fl) * inten)})`);
+          glow.addColorStop(0.65, `rgba(218, 86, 22, ${0.048 * inten})`);
           glow.addColorStop(1, "rgba(0, 0, 0, 0)");
           ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.arc(wickTipX + midOffset * 0.3, wickTipY - flameH * 0.42, glowR, 0, Math.PI * 2);
+          ctx.arc(wickTipX + midOffset * 0.32, wickTipY - flameH * 0.42, glowR, 0, Math.PI * 2);
           ctx.fill();
 
-          // 2. Delicate outer heat-lick tongue that stretches softly during gusts
-          const lickH = flameH * (1.16 + 0.08 * Math.sin(state.time * 16 + c.phase * 2.4));
-          const lickTipX = wickTipX + tipOffset * 1.18;
-          const lickTipY = wickTipY - lickH + tipDrop * 1.25;
+          // 2. Delicate outer heat-lick tongue that whips & stretches during gusts
+          const lickH =
+            flameH *
+            (1.18 + 0.16 * Math.min(1, lean) + 0.11 * (c.gustPulse || 0) * (0.5 + 0.5 * Math.sin(state.time * 18 + c.phase * 2.4)));
+          const lickTipX = wickTipX + tipOffset * 1.24;
+          const lickTipY = wickTipY - lickH + tipDrop * 1.3;
           ctx.beginPath();
           ctx.moveTo(wickTipX, wickTipY + 1);
           ctx.bezierCurveTo(
