@@ -1,0 +1,2187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weihnachtspyramide — Wooden Christmas Pyramid</title>
+  <style>
+    :root {
+      --panel-bg: rgba(20, 13, 10, 0.56);
+      --panel-border: rgba(245, 204, 138, 0.18);
+      --panel-highlight: rgba(255, 224, 168, 0.08);
+      --text-main: #f6e7cf;
+      --text-muted: rgba(232, 207, 173, 0.68);
+      --accent: #e8a44b;
+      --accent-strong: #f6be68;
+      --crimson: #a83c32;
+      --track-bg: rgba(255, 228, 190, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0605;
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas#scene {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: default;
+    }
+
+    /* Subtle corner title & quick hint */
+    .corner-hint {
+      position: fixed;
+      left: 20px;
+      bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: rgba(244, 220, 185, 0.48);
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    .corner-hint kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: inherit;
+      font-size: 11px;
+      color: rgba(250, 232, 200, 0.72);
+      background: rgba(255, 225, 180, 0.08);
+      border: 1px solid rgba(255, 225, 180, 0.16);
+    }
+
+    /* Glassmorphic HUD toggle button */
+    .hud-toggle {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--panel-highlight);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .hud-toggle:hover {
+      background: rgba(32, 20, 14, 0.72);
+      border-color: rgba(245, 204, 138, 0.36);
+    }
+
+    .hud-toggle:active {
+      transform: scale(0.97);
+    }
+
+    .hud-toggle .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-strong);
+      box-shadow: 0 0 8px rgba(246, 190, 104, 0.85);
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .hud-toggle .dot.paused {
+      background: #9f8b75;
+      box-shadow: none;
+    }
+
+    /* Collapsible glassmorphic control panel */
+    .hud-panel {
+      position: fixed;
+      top: 62px;
+      right: 18px;
+      z-index: 19;
+      width: 286px;
+      max-height: calc(100vh - 84px);
+      overflow-y: auto;
+      padding: 16px 16px 14px;
+      border-radius: 16px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      box-shadow: 0 16px 42px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--panel-highlight);
+      transform-origin: top right;
+      transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s ease;
+    }
+
+    .hud-panel.collapsed {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.96);
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 224, 178, 0.11);
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--accent-strong);
+    }
+
+    .panel-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .metric {
+      padding: 7px 6px;
+      border-radius: 10px;
+      background: rgba(255, 224, 178, 0.05);
+      border: 1px solid rgba(255, 224, 178, 0.08);
+      text-align: center;
+    }
+
+    .metric-val {
+      font-size: 13.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-main);
+    }
+
+    .metric-lbl {
+      margin-top: 2px;
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .ctrl-btn {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(245, 204, 138, 0.2);
+      background: rgba(255, 220, 170, 0.08);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(245, 190, 110, 0.16);
+      border-color: rgba(245, 204, 138, 0.4);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.98);
+    }
+
+    .ctrl-btn.primary {
+      background: rgba(232, 164, 75, 0.22);
+      border-color: rgba(246, 190, 104, 0.45);
+      color: #ffefd2;
+    }
+
+    .control-group {
+      margin-bottom: 13px;
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 6px;
+      color: var(--text-main);
+    }
+
+    .control-label span.val {
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-strong);
+      font-weight: 500;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent-strong);
+      border: 2px solid #2b180e;
+      box-shadow: 0 0 8px rgba(246, 190, 104, 0.55);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent-strong);
+      border: 2px solid #2b180e;
+      box-shadow: 0 0 8px rgba(246, 190, 104, 0.55);
+      cursor: pointer;
+    }
+
+    .pitch-scale {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      font-size: 12px;
+      color: var(--text-main);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 36px;
+      height: 20px;
+      cursor: pointer;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider-pill {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(255, 228, 190, 0.14);
+      border: 1px solid rgba(255, 228, 190, 0.18);
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .slider-pill::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e6d4bc;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+    }
+
+    .switch input:checked + .slider-pill {
+      background: rgba(232, 164, 75, 0.36);
+      border-color: rgba(246, 190, 104, 0.58);
+    }
+
+    .switch input:checked + .slider-pill::before {
+      transform: translateX(16px);
+      background: var(--accent-strong);
+      box-shadow: 0 0 8px rgba(246, 190, 104, 0.7);
+    }
+
+    .shortcuts {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 224, 178, 0.1);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .shortcuts kbd {
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 10px;
+      color: var(--text-main);
+      background: rgba(255, 225, 180, 0.08);
+      border: 1px solid rgba(255, 225, 180, 0.16);
+      margin-right: 3px;
+    }
+
+    .paused-badge {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      z-index: 18;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-strong);
+      background: rgba(22, 14, 10, 0.6);
+      border: 1px solid rgba(245, 204, 138, 0.25);
+      backdrop-filter: blur(10px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .paused-badge.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="pausedBadge" class="paused-badge">Paused</div>
+
+  <div id="cornerHint" class="corner-hint">
+    <span>Click any candle to toggle</span>
+    <span>·</span>
+    <span><kbd>H</kbd> Controls</span>
+  </div>
+
+  <button id="hudToggle" class="hud-toggle" aria-expanded="false" aria-controls="hudPanel" title="Toggle Controls (H)">
+    <span id="statusDot" class="dot"></span>
+    <span>Controls</span>
+  </button>
+
+  <aside id="hudPanel" class="hud-panel collapsed" aria-label="Pyramid Controls">
+    <div class="panel-header">
+      <div class="panel-title">Weihnachtspyramide</div>
+      <div class="panel-sub">Erzgebirge Simulation</div>
+    </div>
+
+    <div class="metrics-row">
+      <div class="metric">
+        <div id="metricRpm" class="metric-val">0.0</div>
+        <div class="metric-lbl">RPM</div>
+      </div>
+      <div class="metric">
+        <div id="metricCandles" class="metric-val">6 / 6</div>
+        <div class="metric-lbl">Candles</div>
+      </div>
+      <div class="metric">
+        <div id="metricDir" class="metric-val">CW</div>
+        <div class="metric-lbl">Spin</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="toggleAllCandlesBtn" class="ctrl-btn primary">Blow Out All</button>
+      <button id="togglePauseBtn" class="ctrl-btn">Pause</button>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="pitchSlider">Blade Pitch Angle</label>
+        <span id="pitchVal" class="val">+35°</span>
+      </div>
+      <input id="pitchSlider" type="range" min="-60" max="60" step="1" value="35" />
+      <div class="pitch-scale">
+        <span>−60° Reverse</span>
+        <span>0° Flat</span>
+        <span>+60° Forward</span>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="draftSlider">Draft / Air Current</label>
+        <span id="draftVal" class="val">15%</span>
+      </div>
+      <input id="draftSlider" type="range" min="0" max="100" step="1" value="15" />
+    </div>
+
+    <div class="toggle-row">
+      <label for="airflowToggle">Airflow Visualization</label>
+      <label class="switch">
+        <input id="airflowToggle" type="checkbox" checked />
+        <span class="slider-pill"></span>
+      </label>
+    </div>
+
+    <div class="toggle-row">
+      <label for="soundToggle">Wooden Creak &amp; Crackle</label>
+      <label class="switch">
+        <input id="soundToggle" type="checkbox" />
+        <span class="slider-pill"></span>
+      </label>
+    </div>
+
+    <div class="shortcuts">
+      <span><kbd>Space</kbd>Pause</span>
+      <span><kbd>L</kbd>Candles</span>
+      <span><kbd>A</kbd>Airflow</span>
+      <span><kbd>H</kbd>Panel</span>
+    </div>
+  </aside>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =====================================================================
+       * Canvas & DPR Setup
+       * ===================================================================== */
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d");
+
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Camera & projection parameters (recomputed on resize)
+      const camera = {
+        posY: 2.58,
+        posZ: 9.8,
+        lookY: 2.08,
+        fovScale: 1,
+        cx: 0,
+        cy: 0,
+        pitchSin: 0,
+        pitchCos: 1,
+      };
+
+      function resize() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Pyramid spans roughly y = -0.05 to y = 4.55 (height ~4.6 units).
+        // Scale so it fills ~84% of viewport height comfortably with glow room.
+        const dy = camera.posY - camera.lookY;
+        const dist = Math.hypot(dy, camera.posZ);
+        camera.pitchSin = dy / dist;
+        camera.pitchCos = camera.posZ / dist;
+
+        const targetPixelHeight = Math.min(viewH * 0.84, viewW * 1.15);
+        camera.fovScale = (targetPixelHeight / 4.7) * dist;
+        camera.cx = viewW * 0.5;
+        camera.cy = viewH * 0.52;
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      /**
+       * Projects a 3D world point (x right, y up, z toward viewer) into 2D screen space.
+       */
+      function project(x, y, z) {
+        const wy = y - camera.lookY;
+        const wz = z - camera.posZ; // negative in front of camera
+
+        // Rotate world around camera look pitch
+        const ry = wy * camera.pitchCos + (wz + camera.posZ) * camera.pitchSin;
+        const rz = -wy * camera.pitchSin + (wz + camera.posZ) * camera.pitchCos - camera.posZ;
+
+        const depth = Math.max(0.5, -rz);
+        const s = camera.fovScale / depth;
+        return {
+          x: camera.cx + x * s,
+          y: camera.cy - ry * s,
+          scale: s,
+          depth,
+        };
+      }
+
+      /* =====================================================================
+       * Palette & Warm Wood Helpers
+       * ===================================================================== */
+      const PALETTE = {
+        birchLight: [228, 192, 138],
+        birchMid: [194, 148, 92],
+        walnutLight: [132, 82, 46],
+        walnutDark: [78, 44, 24],
+        crimson: [164, 46, 38],
+        gold: [226, 178, 86],
+        pineDark: [44, 72, 46],
+        pineMid: [62, 96, 58],
+        wax: [244, 232, 206],
+      };
+
+      function shadeColor(rgb, light, warmth = 0, alpha = 1) {
+        // Warm candlelight pushes shadows slightly amber and highlights golden
+        const r = Math.min(255, Math.max(0, Math.round(rgb[0] * (light + warmth * 0.34) + warmth * 26)));
+        const g = Math.min(255, Math.max(0, Math.round(rgb[1] * (light + warmth * 0.22) + warmth * 12)));
+        const b = Math.min(255, Math.max(0, Math.round(rgb[2] * (light + warmth * 0.06))));
+        return alpha < 1 ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
+      }
+
+      function hexToAngle(i, count = 6) {
+        return (i / count) * Math.PI * 2 + Math.PI / 6;
+      }
+
+      /* =====================================================================
+       * Simulation State
+       * ===================================================================== */
+      const NUM_CANDLES = 6;
+      const BASE_RADIUS = 1.68;
+      const CANDLE_RING_R = 1.56;
+      const PILLAR_RING_R = 1.24;
+      const FAN_Y = 3.68;
+      const FAN_RADIUS = 1.58;
+      const NUM_BLADES = 12;
+
+      const TIERS = [
+        { y: 0.44, radius: 1.06, thickness: 0.085, kind: "village" },
+        { y: 1.48, radius: 0.84, thickness: 0.075, kind: "reindeer" },
+        { y: 2.48, radius: 0.62, thickness: 0.068, kind: "stars" },
+      ];
+
+      const state = {
+        time: 0,
+        angle: 0.2,
+        omega: 1.35, // Start gently spinning so the scene feels alive immediately
+        bladePitchDeg: 35,
+        draft: 0.15,
+        paused: false,
+        showAirflow: true,
+        soundEnabled: false,
+        hoveredCandle: -1,
+        ambientWarmth: 1,
+        candles: [],
+        particles: [],
+        smoke: [],
+        bokeh: [],
+      };
+
+      // Initialize 6 symmetric candles around the hexagonal base
+      for (let i = 0; i < NUM_CANDLES; i++) {
+        const theta = hexToAngle(i, NUM_CANDLES);
+        state.candles.push({
+          index: i,
+          theta,
+          x: Math.cos(theta) * CANDLE_RING_R,
+          z: Math.sin(theta) * CANDLE_RING_R,
+          baseY: 0.24,
+          height: 0.56 + (i % 2 === 0 ? 0.04 : 0),
+          lit: true,
+          intensity: 1,
+          flicker: 1,
+          phase: i * 1.73 + Math.random() * 2,
+          swayX: 0,
+          swayZ: 0,
+          screenTip: { x: 0, y: 0, r: 22 },
+          screenBase: { x: 0, y: 0 },
+          emberGlow: 0,
+        });
+      }
+
+      // Subtle distant warm room bokeh dots
+      for (let i = 0; i < 16; i++) {
+        state.bokeh.push({
+          x: Math.random(),
+          y: Math.random() * 0.88,
+          r: 18 + Math.random() * 44,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.15 + Math.random() * 0.25,
+          alpha: 0.015 + Math.random() * 0.028,
+        });
+      }
+
+      /* =====================================================================
+       * Pre-built Tier Decorations (Procedural Wooden Figures)
+       * ===================================================================== */
+      const tierProps = {
+        village: [
+          { type: "house", angle: 0.2, r: 0.58, scale: 1.02, roof: "crimson" },
+          { type: "pine", angle: 0.92, r: 0.72, scale: 1.06 },
+          { type: "pine", angle: 1.38, r: 0.44, scale: 0.76 },
+          { type: "house", angle: 2.25, r: 0.56, scale: 0.92, roof: "walnut" },
+          { type: "pine", angle: 3.05, r: 0.72, scale: 0.98 },
+          { type: "snowman", angle: 3.68, r: 0.58, scale: 0.95 },
+          { type: "house", angle: 4.35, r: 0.58, scale: 0.96, roof: "crimson" },
+          { type: "pine", angle: 5.05, r: 0.68, scale: 1.05 },
+          { type: "pine", angle: 5.58, r: 0.48, scale: 0.82 },
+        ],
+        reindeer: [
+          { type: "reindeer", angle: 0.0, r: 0.52, scale: 1.02 },
+          { type: "pine", angle: 0.88, r: 0.48, scale: 0.88 },
+          { type: "reindeer", angle: 2.09, r: 0.52, scale: 0.98 },
+          { type: "pine", angle: 2.98, r: 0.48, scale: 0.82 },
+          { type: "reindeer", angle: 4.19, r: 0.52, scale: 1.0 },
+          { type: "pine", angle: 5.08, r: 0.46, scale: 0.85 },
+        ],
+        stars: [
+          { type: "star", angle: 0.0, r: 0.38, scale: 0.95 },
+          { type: "pine", angle: 0.78, r: 0.37, scale: 0.66 },
+          { type: "star", angle: 1.57, r: 0.38, scale: 0.92 },
+          { type: "pine", angle: 2.36, r: 0.37, scale: 0.66 },
+          { type: "star", angle: 3.14, r: 0.38, scale: 0.95 },
+          { type: "pine", angle: 3.92, r: 0.37, scale: 0.66 },
+          { type: "star", angle: 4.71, r: 0.38, scale: 0.92 },
+          { type: "pine", angle: 5.50, r: 0.37, scale: 0.66 },
+        ],
+      };
+
+      /* =====================================================================
+       * Optional Subtle Web Audio API Soundscape (Off by Default)
+       * ===================================================================== */
+      const audio = {
+        ctx: null,
+        master: null,
+        crackleGain: null,
+        creakGain: null,
+        creakTimer: 0,
+        initialized: false,
+      };
+
+      function initAudio() {
+        if (audio.initialized) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        audio.ctx = new AudioCtx();
+        audio.master = audio.ctx.createGain();
+        audio.master.gain.value = 0.0;
+        audio.master.connect(audio.ctx.destination);
+
+        // Soft warm ambient candle crackle bed (bandpass-filtered pink-ish noise)
+        const bufferLen = audio.ctx.sampleRate * 2;
+        const noiseBuf = audio.ctx.createBuffer(1, bufferLen, audio.ctx.sampleRate);
+        const data = noiseBuf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferLen; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.099046;
+          b1 = 0.96300 * b1 + white * 0.2965164;
+          b2 = 0.57000 * b2 + white * 1.0526913;
+          data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.06;
+        }
+        const noise = audio.ctx.createBufferSource();
+        noise.buffer = noiseBuf;
+        noise.loop = true;
+
+        const lp = audio.ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 520;
+
+        audio.crackleGain = audio.ctx.createGain();
+        audio.crackleGain.gain.value = 0.12;
+
+        noise.connect(lp);
+        lp.connect(audio.crackleGain);
+        audio.crackleGain.connect(audio.master);
+        noise.start();
+
+        audio.initialized = true;
+      }
+
+      function playWoodCreak(speedRatio) {
+        if (!audio.initialized || !state.soundEnabled || !audio.ctx) return;
+        const now = audio.ctx.currentTime;
+        const osc = audio.ctx.createOscillator();
+        const gain = audio.ctx.createGain();
+        const filter = audio.ctx.createBiquadFilter();
+
+        osc.type = "triangle";
+        const baseFreq = 92 + Math.random() * 34 + speedRatio * 28;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.84, now + 0.16);
+
+        filter.type = "bandpass";
+        filter.frequency.value = 260 + Math.random() * 140;
+        filter.Q.value = 4.2;
+
+        const amp = Math.min(0.06, 0.015 + speedRatio * 0.045);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(amp, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(audio.master);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      }
+
+      function playCandlePuff(isLighting) {
+        if (!audio.initialized || !state.soundEnabled || !audio.ctx) return;
+        const now = audio.ctx.currentTime;
+        const dur = isLighting ? 0.12 : 0.22;
+        const buf = audio.ctx.createBuffer(1, Math.floor(audio.ctx.sampleRate * dur), audio.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) {
+          const env = Math.sin((i / d.length) * Math.PI);
+          d[i] = (Math.random() * 2 - 1) * env * 0.28;
+        }
+        const src = audio.ctx.createBufferSource();
+        src.buffer = buf;
+
+        const filter = audio.ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = isLighting ? 1100 : 420;
+        filter.Q.value = isLighting ? 1.5 : 0.9;
+
+        const g = audio.ctx.createGain();
+        g.gain.setValueAtTime(0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(audio.master);
+        src.start(now);
+      }
+
+      function updateAudio(dt, litHeat) {
+        if (!audio.initialized || !audio.ctx) return;
+        const now = audio.ctx.currentTime;
+        const targetMaster = state.soundEnabled && !state.paused ? 0.75 : 0;
+        audio.master.gain.setTargetAtTime(targetMaster, now, 0.12);
+
+        const speedRatio = Math.min(1, Math.abs(state.omega) / 3.0);
+        if (audio.crackleGain) {
+          audio.crackleGain.gain.setTargetAtTime(0.04 + (litHeat / NUM_CANDLES) * 0.16, now, 0.25);
+        }
+
+        if (state.soundEnabled && !state.paused && Math.abs(state.omega) > 0.22) {
+          audio.creakTimer -= dt;
+          if (audio.creakTimer <= 0) {
+            playWoodCreak(speedRatio);
+            audio.creakTimer = Math.max(0.55, 2.2 - speedRatio * 1.4) + Math.random() * 0.35;
+          }
+        }
+      }
+
+      /* =====================================================================
+       * Convection Particles & Smoke
+       * ===================================================================== */
+      function spawnHeatParticle(candle) {
+        const draftX = state.draft * 0.45;
+        state.particles.push({
+          x: candle.x + candle.swayX * 0.04 + (Math.random() - 0.5) * 0.08,
+          y: candle.baseY + candle.height + 0.18,
+          z: candle.z + candle.swayZ * 0.04 + (Math.random() - 0.5) * 0.08,
+          vx: draftX * (0.25 + Math.random() * 0.25) + (Math.random() - 0.5) * 0.08,
+          vy: 0.78 + Math.random() * 0.55,
+          vz: (Math.random() - 0.5) * 0.08,
+          life: 0,
+          maxLife: 2.6 + Math.random() * 1.8,
+          size: 0.02 + Math.random() * 0.028,
+          ember: Math.random() < 0.22,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+
+      function spawnSmokePuff(candle, count = 1) {
+        for (let i = 0; i < count; i++) {
+          state.smoke.push({
+            x: candle.x + (Math.random() - 0.5) * 0.05,
+            y: candle.baseY + candle.height + 0.09,
+            z: candle.z + (Math.random() - 0.5) * 0.05,
+            vx: state.draft * 0.35 + (Math.random() - 0.5) * 0.09,
+            vy: 0.38 + Math.random() * 0.24,
+            vz: (Math.random() - 0.5) * 0.06,
+            life: 0,
+            maxLife: 1.5 + Math.random() * 1.2,
+            size: 0.05 + Math.random() * 0.05,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+
+      /* =====================================================================
+       * Physics & Simulation Step
+       * ===================================================================== */
+      function stepSimulation(dt) {
+        state.time += dt;
+        const t = state.time;
+
+        // Global subtle breeze direction oscillates slowly
+        const breezeWave = Math.sin(t * 0.9) * 0.65 + Math.sin(t * 2.15) * 0.35;
+        const breezeGust = 0.55 + 0.45 * Math.sin(t * 0.43 + 1.1);
+        const draftMag = state.draft * breezeGust;
+
+        let totalHeat = 0;
+        for (let i = 0; i < state.candles.length; i++) {
+          const c = state.candles[i];
+          const target = c.lit ? 1 : 0;
+          const rampRate = c.lit ? 4.2 : 6.0;
+          c.intensity += (target - c.intensity) * Math.min(1, dt * rampRate);
+
+          if (c.emberGlow > 0) {
+            c.emberGlow = Math.max(0, c.emberGlow - dt * 0.45);
+          }
+
+          // Organic multi-frequency flicker
+          const rawFlicker =
+            0.91 +
+            0.05 * Math.sin(t * 7.2 + c.phase) +
+            0.03 * Math.sin(t * 14.8 + c.phase * 1.9) +
+            0.02 * Math.sin(t * 23.4 + c.phase * 0.7);
+          const draftFlicker = draftMag * 0.14 * Math.sin(t * 11.5 + c.phase * 2.3);
+          c.flicker = Math.max(0.68, Math.min(1.16, rawFlicker + draftFlicker));
+
+          // Flame sway driven by breeze + minor convection jitter
+          const targetSwayX =
+            draftMag * (0.48 + 0.28 * breezeWave) +
+            0.06 * Math.sin(t * 5.2 + c.phase);
+          const targetSwayZ =
+            draftMag * 0.12 * Math.cos(t * 3.1 + c.phase) +
+            0.03 * Math.cos(t * 4.4 + c.phase * 1.3);
+          c.swayX += (targetSwayX - c.swayX) * Math.min(1, dt * 8);
+          c.swayZ += (targetSwayZ - c.swayZ) * Math.min(1, dt * 8);
+
+          totalHeat += c.intensity * c.flicker;
+
+          // Emit rising thermal particles from lit candles
+          if (c.intensity > 0.25 && Math.random() < dt * (state.showAirflow ? 9.5 : 3.2) * c.intensity) {
+            spawnHeatParticle(c);
+          }
+
+          // Emit gentle smoke from recently extinguished wick
+          if (!c.lit && c.emberGlow > 0.08 && Math.random() < dt * 11 * c.emberGlow) {
+            spawnSmokePuff(c, 1);
+          }
+        }
+
+        // Smooth ambient warmth for room lighting
+        const targetWarmth = Math.min(1, totalHeat / 5.2);
+        state.ambientWarmth += (targetWarmth - state.ambientWarmth) * Math.min(1, dt * 3.2);
+
+        // Rotational dynamics:
+        // Torque peaks near 35-42 deg, is 0 at 0 deg and 90 deg, reverses for negative angles.
+        const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
+        const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
+
+        // Strong draft slightly disrupts smooth rising plumes reaching the fan
+        const plumeAlignment = 1 - state.draft * 0.34;
+        const turbulence =
+          (Math.sin(t * 1.7) * 0.14 + Math.cos(t * 3.3) * 0.09) *
+          (0.18 + state.draft * 1.85);
+
+        const inertia = 2.65;
+        const torqueDrive = totalHeat * 0.56 * pitchFactor * plumeAlignment;
+
+        // Viscous + quadratic air drag + tiny wooden pivot Coulomb friction
+        const viscousDrag = 0.72 * state.omega;
+        const quadDrag = 0.24 * Math.abs(state.omega) * state.omega;
+        const coulombFriction =
+          Math.abs(state.omega) > 0.008 ? 0.085 * Math.sign(state.omega) : 0;
+
+        const netTorque = torqueDrive - viscousDrag - quadDrag - coulombFriction + turbulence * 0.35;
+        state.omega += (netTorque / inertia) * dt;
+
+        // Settle cleanly to 0 when candles are off and wheel is nearly stopped
+        if (Math.abs(torqueDrive) < 0.04 && Math.abs(state.omega) < 0.012) {
+          state.omega *= Math.max(0, 1 - dt * 5);
+        }
+
+        state.angle += state.omega * dt;
+
+        // Update thermal particles
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife || p.y > 5.05) {
+            state.particles.splice(i, 1);
+            continue;
+          }
+          // Swirl gently when passing through the spinning turbine blades
+          const nearFan = Math.exp(-Math.pow((p.y - FAN_Y) / 0.5, 2));
+          const swirlFactor = state.omega * nearFan * 0.42;
+          const r = Math.hypot(p.x, p.z) || 0.001;
+          const tangX = -p.z / r;
+          const tangZ = p.x / r;
+
+          p.x += (p.vx + tangX * swirlFactor + draftMag * 0.32 + Math.sin(t * 2.8 + p.phase) * 0.08) * dt;
+          p.y += p.vy * dt;
+          p.z += (p.vz + tangZ * swirlFactor + Math.cos(t * 2.4 + p.phase) * 0.06) * dt;
+        }
+
+        // Update smoke particles
+        for (let i = state.smoke.length - 1; i >= 0; i--) {
+          const s = state.smoke[i];
+          s.life += dt;
+          if (s.life >= s.maxLife) {
+            state.smoke.splice(i, 1);
+            continue;
+          }
+          s.x += (s.vx + draftMag * 0.42 + Math.sin(t * 3.1 + s.phase) * 0.14) * dt;
+          s.y += s.vy * dt;
+          s.z += (s.vz + Math.cos(t * 2.6 + s.phase) * 0.08) * dt;
+          s.size += dt * 0.065;
+        }
+
+        updateAudio(dt, totalHeat);
+      }
+
+      /* =====================================================================
+       * Lighting Helper: Compute Candle Warmth at Any 3D Point
+       * ===================================================================== */
+      function sampleCandleWarmth(x, y, z) {
+        let warmth = 0;
+        for (let i = 0; i < state.candles.length; i++) {
+          const c = state.candles[i];
+          if (c.intensity < 0.01) continue;
+          const fy = c.baseY + c.height + 0.12;
+          const dx = x - c.x;
+          const dy = y - fy;
+          const dz = z - c.z;
+          const d2 = dx * dx + dy * dy * 0.72 + dz * dz + 0.55;
+          warmth += (c.intensity * c.flicker * 0.75) / d2;
+        }
+        return Math.min(1.35, warmth);
+      }
+
+      /* =====================================================================
+       * Drawing Primitives
+       * ===================================================================== */
+      function drawBackground() {
+        const w = state.ambientWarmth;
+        const cx = viewW * 0.5;
+        const cy = viewH * 0.49;
+
+        // Cozy dark night room base gradient
+        const bg = ctx.createRadialGradient(cx, cy, viewH * 0.05, cx, cy, Math.max(viewW, viewH) * 0.78);
+        if (w > 0.01) {
+          bg.addColorStop(0, shadeColor([56, 31, 17], 0.35 + w * 0.65, w * 0.25));
+          bg.addColorStop(0.32, shadeColor([34, 19, 13], 0.42 + w * 0.48, w * 0.12));
+          bg.addColorStop(0.68, "#120c0a");
+          bg.addColorStop(1, "#070505");
+        } else {
+          bg.addColorStop(0, "#1c181d");
+          bg.addColorStop(0.5, "#0d0b0e");
+          bg.addColorStop(1, "#050406");
+        }
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Soft distant room bokeh
+        if (w > 0.05) {
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          for (const b of state.bokeh) {
+            const pulse = 0.75 + 0.25 * Math.sin(state.time * b.speed + b.phase);
+            const gx = b.x * viewW;
+            const gy = b.y * viewH;
+            const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, b.r);
+            g.addColorStop(0, `rgba(255, 178, 92, ${b.alpha * pulse * w})`);
+            g.addColorStop(1, "rgba(255, 140, 50, 0)");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(gx, gy, b.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Tabletop plane & warm pool of candlelight
+        const tableEdge = project(0, 0, -2.5);
+        const tableCenter = project(0, 0, 0);
+        const tableY = Math.max(tableEdge.y, viewH * 0.66);
+
+        const tableGrad = ctx.createLinearGradient(0, tableY, 0, viewH);
+        tableGrad.addColorStop(0, shadeColor([36, 22, 14], 0.35 + w * 0.52, w * 0.14));
+        tableGrad.addColorStop(0.45, shadeColor([24, 15, 10], 0.32 + w * 0.35, w * 0.06));
+        tableGrad.addColorStop(1, "#0b0705");
+        ctx.fillStyle = tableGrad;
+        ctx.fillRect(0, tableY, viewW, viewH - tableY);
+
+        // Soft tabletop glow beneath the pyramid
+        if (w > 0.02) {
+          const poolR = tableCenter.scale * 2.95;
+          const pool = ctx.createRadialGradient(
+            tableCenter.x,
+            tableCenter.y + 8,
+            poolR * 0.08,
+            tableCenter.x,
+            tableCenter.y + 10,
+            poolR
+          );
+          pool.addColorStop(0, `rgba(255, 172, 74, ${0.26 * w})`);
+          pool.addColorStop(0.45, `rgba(218, 120, 42, ${0.11 * w})`);
+          pool.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.save();
+          ctx.translate(tableCenter.x, tableCenter.y + 10);
+          ctx.scale(1, 0.24);
+          ctx.translate(-tableCenter.x, -(tableCenter.y + 10));
+          ctx.fillStyle = pool;
+          ctx.beginPath();
+          ctx.arc(tableCenter.x, tableCenter.y + 10, poolR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Ground contact shadow right under base
+        const baseShadowR = tableCenter.scale * 1.9;
+        ctx.save();
+        ctx.translate(tableCenter.x, tableCenter.y + 6);
+        ctx.scale(1, 0.22);
+        const sg = ctx.createRadialGradient(0, 0, baseShadowR * 0.2, 0, 0, baseShadowR);
+        sg.addColorStop(0, "rgba(0, 0, 0, 0.65)");
+        sg.addColorStop(0.65, "rgba(0, 0, 0, 0.28)");
+        sg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(0, 0, baseShadowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      /**
+       * Draws a 3D regular polygon prism (used for the hexagonal base plinth).
+       */
+      function drawPolygonPrism(yBottom, yTop, radius, sides, angleOffset, topColor, sideBaseColor, trimColor) {
+        const topPts = [];
+        const botPts = [];
+        for (let i = 0; i < sides; i++) {
+          const a = (i / sides) * Math.PI * 2 + angleOffset;
+          const x = Math.cos(a) * radius;
+          const z = Math.sin(a) * radius;
+          topPts.push({ p: project(x, yTop, z), x, z, a });
+          botPts.push({ p: project(x, yBottom, z), x, z, a });
+        }
+
+        // Draw visible front side faces
+        const faces = [];
+        for (let i = 0; i < sides; i++) {
+          const j = (i + 1) % sides;
+          const mx = (topPts[i].x + topPts[j].x) * 0.5;
+          const mz = (topPts[i].z + topPts[j].z) * 0.5;
+          if (mz > -0.25) {
+            faces.push({ i, j, mx, mz, depth: mz });
+          }
+        }
+        faces.sort((a, b) => a.depth - b.depth);
+
+        for (const f of faces) {
+          const warmth = sampleCandleWarmth(f.mx, (yBottom + yTop) * 0.5, f.mz);
+          const normDot = Math.max(0.22, (f.mz / radius) * 0.65 + (f.mx / radius) * 0.25 + 0.42);
+          ctx.beginPath();
+          ctx.moveTo(topPts[f.i].p.x, topPts[f.i].p.y);
+          ctx.lineTo(topPts[f.j].p.x, topPts[f.j].p.y);
+          ctx.lineTo(botPts[f.j].p.x, botPts[f.j].p.y);
+          ctx.lineTo(botPts[f.i].p.x, botPts[f.i].p.y);
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(sideBaseColor, 0.28 + normDot * 0.48, warmth * 0.45);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(20, 10, 5, 0.42)";
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+
+          if (trimColor) {
+            // Subtle painted gold/crimson inlay stripe along the beveled rim
+            const midTopI = project(topPts[f.i].x, yBottom + (yTop - yBottom) * 0.62, topPts[f.i].z);
+            const midTopJ = project(topPts[f.j].x, yBottom + (yTop - yBottom) * 0.62, topPts[f.j].z);
+            ctx.beginPath();
+            ctx.moveTo(midTopI.x, midTopI.y);
+            ctx.lineTo(midTopJ.x, midTopJ.y);
+            ctx.strokeStyle = shadeColor(trimColor, 0.45 + normDot * 0.4, warmth * 0.55, 0.9);
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+          }
+        }
+
+        // Top face
+        const centerWarmth = sampleCandleWarmth(0, yTop, 0);
+        ctx.beginPath();
+        topPts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.p.x, pt.p.y);
+          else ctx.lineTo(pt.p.x, pt.p.y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = shadeColor(topColor, 0.42 + state.ambientWarmth * 0.44, centerWarmth * 0.42);
+        ctx.fill();
+        ctx.strokeStyle = shadeColor(PALETTE.gold, 0.5 + state.ambientWarmth * 0.35, centerWarmth * 0.4, 0.45);
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      /**
+       * Draws a turned wooden disc (tier platform or upper crown ring).
+       */
+      function drawDisc(yTop, radius, thickness, topColor, rimColor, goldStripe = true) {
+        const segs = 40;
+        const topPts = [];
+        const botPts = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const x = Math.cos(a) * radius;
+          const z = Math.sin(a) * radius;
+          topPts.push(project(x, yTop, z));
+          botPts.push(project(x, yTop - thickness, z));
+        }
+
+        // Front side cylindrical skirt
+        const centerW = sampleCandleWarmth(0, yTop, radius * 0.4);
+        const sideGrad = ctx.createLinearGradient(
+          project(-radius, yTop, 0).x,
+          0,
+          project(radius, yTop, 0).x,
+          0
+        );
+        sideGrad.addColorStop(0, shadeColor(rimColor, 0.36 + state.ambientWarmth * 0.3, centerW * 0.35));
+        sideGrad.addColorStop(0.5, shadeColor(rimColor, 0.62 + state.ambientWarmth * 0.38, centerW * 0.52));
+        sideGrad.addColorStop(1, shadeColor(rimColor, 0.32 + state.ambientWarmth * 0.28, centerW * 0.35));
+
+        ctx.beginPath();
+        for (let i = 0; i <= segs / 2; i++) {
+          const p = topPts[i];
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        for (let i = segs / 2; i >= 0; i--) {
+          ctx.lineTo(botPts[i].x, botPts[i].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = sideGrad;
+        ctx.fill();
+
+        // Top surface with subtle radial warmth + concentric lathe groove
+        const cp = project(0, yTop, 0);
+        const edgeP = project(radius, yTop, 0);
+        const rx = Math.abs(edgeP.x - cp.x);
+        const ry = Math.max(4, Math.abs(project(0, yTop, radius).y - project(0, yTop, -radius).y) * 0.5);
+
+        const topGrad = ctx.createRadialGradient(cp.x, cp.y - ry * 0.15, rx * 0.08, cp.x, cp.y, rx);
+        topGrad.addColorStop(0, shadeColor(topColor, 0.52 + state.ambientWarmth * 0.44, centerW * 0.45));
+        topGrad.addColorStop(0.76, shadeColor(topColor, 0.38 + state.ambientWarmth * 0.38, centerW * 0.35));
+        topGrad.addColorStop(1, shadeColor(PALETTE.walnutLight, 0.34 + state.ambientWarmth * 0.28, centerW * 0.25));
+
+        ctx.beginPath();
+        for (let i = 0; i < segs; i++) {
+          const p = topPts[i];
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = topGrad;
+        ctx.fill();
+
+        // Subtle gold rim accent
+        if (goldStripe) {
+          ctx.beginPath();
+          for (let i = 0; i <= segs / 2; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            const p = project(Math.cos(a) * radius, yTop - thickness * 0.5, Math.sin(a) * radius);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = shadeColor(PALETTE.gold, 0.48 + state.ambientWarmth * 0.4, centerW * 0.5, 0.72);
+          ctx.lineWidth = Math.max(1.2, cp.scale * 0.015);
+          ctx.stroke();
+        }
+      }
+
+      /**
+       * Draws a turned outer wooden support pillar with decorative bead collars.
+       */
+      function drawPillar(theta) {
+        const bx = Math.cos(theta) * PILLAR_RING_R;
+        const bz = Math.sin(theta) * PILLAR_RING_R;
+        const tx = Math.cos(theta) * (PILLAR_RING_R * 0.88);
+        const tz = Math.sin(theta) * (PILLAR_RING_R * 0.88);
+
+        const pBot = project(bx, 0.2, bz);
+        const pTop = project(tx, 3.24, tz);
+        const warmth = sampleCandleWarmth(bx, 1.4, bz);
+        const facing = Math.max(0.28, (bz / PILLAR_RING_R) * 0.45 + 0.55);
+        const width = Math.max(3, pBot.scale * 0.056);
+
+        // Main turned shaft
+        const grad = ctx.createLinearGradient(pBot.x - width, 0, pBot.x + width, 0);
+        grad.addColorStop(0, shadeColor(PALETTE.walnutDark, 0.34 + state.ambientWarmth * 0.25, warmth * 0.3));
+        grad.addColorStop(0.45, shadeColor(PALETTE.birchLight, 0.45 + facing * 0.38, warmth * 0.55));
+        grad.addColorStop(1, shadeColor(PALETTE.walnutDark, 0.3 + state.ambientWarmth * 0.2, warmth * 0.25));
+
+        ctx.beginPath();
+        ctx.moveTo(pBot.x - width * 0.58, pBot.y);
+        ctx.lineTo(pTop.x - width * 0.42, pTop.y);
+        ctx.lineTo(pTop.x + width * 0.42, pTop.y);
+        ctx.lineTo(pBot.x + width * 0.58, pBot.y);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Decorative carved rings/collars along pillar
+        const collarTs = [0.1, 0.34, 0.62, 0.88];
+        for (const u of collarTs) {
+          const cx = bx + (tx - bx) * u;
+          const cy = 0.2 + (3.24 - 0.2) * u;
+          const cz = bz + (tz - bz) * u;
+          const cp = project(cx, cy, cz);
+          const cw = width * 0.92;
+          const ch = Math.max(2.2, cp.scale * 0.032);
+          ctx.fillStyle = shadeColor(u === 0.88 ? PALETTE.gold : PALETTE.walnutLight, 0.46 + facing * 0.35, warmth * 0.55);
+          ctx.beginPath();
+          ctx.ellipse(cp.x, cp.y, cw, ch, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /**
+       * Draws the central vertical walnut drive spindle between two heights.
+       */
+      function drawSpindleSegment(y0, y1) {
+        const p0 = project(0, y0, 0);
+        const p1 = project(0, y1, 0);
+        const w = Math.max(3.5, p0.scale * 0.068);
+        const warmth = sampleCandleWarmth(0, (y0 + y1) * 0.5, 0);
+
+        const grad = ctx.createLinearGradient(p0.x - w, 0, p0.x + w, 0);
+        grad.addColorStop(0, shadeColor(PALETTE.walnutDark, 0.32, warmth * 0.25));
+        grad.addColorStop(0.45, shadeColor(PALETTE.walnutLight, 0.52 + state.ambientWarmth * 0.3, warmth * 0.52));
+        grad.addColorStop(1, shadeColor(PALETTE.walnutDark, 0.26, warmth * 0.2));
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(p0.x - w * 0.5, p1.y, w, p0.y - p1.y);
+
+        // Subtle spiral lathe highlight hinting at rotation
+        const stripeY = y0 + (y1 - y0) * 0.5;
+        const ps = project(0, stripeY, 0);
+        ctx.fillStyle = shadeColor(PALETTE.gold, 0.46 + state.ambientWarmth * 0.32, warmth * 0.45, 0.65);
+        ctx.fillRect(ps.x - w * 0.58, ps.y - 2, w * 1.16, 4);
+      }
+
+      /**
+       * Draws a single carved wooden figure (pine, house, reindeer, snowman, or golden star)
+       * along with its soft moving contact shadow cast away from the nearest lit candle.
+       */
+      function drawTierProp(prop, tierY) {
+        const worldAngle = prop.angle + state.angle;
+        const x = Math.cos(worldAngle) * prop.r;
+        const z = Math.sin(worldAngle) * prop.r;
+        const p = project(x, tierY, z);
+        const s = p.scale * prop.scale;
+        const warmth = sampleCandleWarmth(x, tierY + 0.25, z);
+
+        // Cast soft shadow on the turntable disc away from center of lit candle glow
+        if (state.ambientWarmth > 0.08) {
+          let sx = 0;
+          let sz = 0;
+          for (const c of state.candles) {
+            if (c.intensity < 0.05) continue;
+            const dx = x - c.x;
+            const dz = z - c.z;
+            const d = Math.hypot(dx, dz) + 0.6;
+            sx += (dx / d) * c.intensity;
+            sz += (dz / d) * c.intensity;
+          }
+          const shLen = 0.09 * prop.scale;
+          const sp = project(x + sx * shLen * 0.35, tierY + 0.002, z + sz * shLen * 0.35);
+          ctx.save();
+          ctx.fillStyle = `rgba(18, 9, 4, ${0.34 * state.ambientWarmth})`;
+          ctx.beginPath();
+          ctx.ellipse(sp.x, sp.y + 1, s * 0.14, s * 0.045, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const light = 0.4 + state.ambientWarmth * 0.4;
+
+        if (prop.type === "pine") {
+          // Trunk
+          ctx.fillStyle = shadeColor(PALETTE.walnutDark, light, warmth * 0.35);
+          ctx.fillRect(p.x - s * 0.025, p.y - s * 0.11, s * 0.05, s * 0.12);
+
+          // 3 layered carved spruce cones
+          const layers = [
+            { y: 0.09, w: 0.17, h: 0.18, c: PALETTE.pineDark },
+            { y: 0.21, w: 0.135, h: 0.17, c: PALETTE.pineMid },
+            { y: 0.33, w: 0.095, h: 0.15, c: PALETTE.pineMid },
+          ];
+          for (const L of layers) {
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y - s * (L.y + L.h));
+            ctx.lineTo(p.x - s * L.w, p.y - s * L.y);
+            ctx.lineTo(p.x + s * L.w, p.y - s * L.y);
+            ctx.closePath();
+            ctx.fillStyle = shadeColor(L.c, light * 1.05, warmth * 0.48);
+            ctx.fill();
+            // Warm rim highlight on flame-facing edge
+            ctx.strokeStyle = shadeColor(PALETTE.gold, 0.25, warmth * 0.55, 0.22);
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
+        } else if (prop.type === "house") {
+          const hw = s * 0.14;
+          const hh = s * 0.2;
+          // Walls
+          ctx.fillStyle = shadeColor(PALETTE.birchLight, light * 1.02, warmth * 0.48);
+          ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh);
+
+          // Pitched wooden roof
+          const roofCol = prop.roof === "crimson" ? PALETTE.crimson : PALETTE.walnutLight;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - hh - s * 0.15);
+          ctx.lineTo(p.x - hw * 1.24, p.y - hh + 2);
+          ctx.lineTo(p.x + hw * 1.24, p.y - hh + 2);
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(roofCol, light * 1.05, warmth * 0.48);
+          ctx.fill();
+
+          // Warm tiny glowing cottage windows
+          const winCol = `rgba(255, 208, 118, ${0.45 + state.ambientWarmth * 0.5})`;
+          ctx.fillStyle = winCol;
+          ctx.fillRect(p.x - hw * 0.55, p.y - hh * 0.65, hw * 0.36, hh * 0.32);
+          ctx.fillRect(p.x + hw * 0.18, p.y - hh * 0.65, hw * 0.36, hh * 0.32);
+
+          // Little arched wooden door
+          ctx.fillStyle = shadeColor(PALETTE.walnutDark, light, warmth * 0.25);
+          ctx.fillRect(p.x - hw * 0.14, p.y - hh * 0.42, hw * 0.28, hh * 0.42);
+        } else if (prop.type === "snowman") {
+          const col = shadeColor([236, 226, 208], light * 1.05, warmth * 0.42);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - s * 0.08, s * 0.085, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y - s * 0.2, s * 0.062, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y - s * 0.29, s * 0.045, 0, Math.PI * 2);
+          ctx.fill();
+          // Tiny crimson scarf
+          ctx.fillStyle = shadeColor(PALETTE.crimson, light, warmth * 0.45);
+          ctx.fillRect(p.x - s * 0.055, p.y - s * 0.25, s * 0.11, s * 0.028);
+          // Little hat
+          ctx.fillStyle = shadeColor(PALETTE.walnutDark, light * 0.85, warmth * 0.2);
+          ctx.fillRect(p.x - s * 0.052, p.y - s * 0.34, s * 0.104, s * 0.018);
+          ctx.fillRect(p.x - s * 0.032, p.y - s * 0.39, s * 0.064, s * 0.052);
+        } else if (prop.type === "reindeer") {
+          // Flip horizontal silhouette slightly based on tangential heading
+          const dir = Math.cos(worldAngle) >= 0 ? 1 : -1;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.scale(dir, 1);
+
+          const wood = shadeColor(PALETTE.walnutLight, light * 1.06, warmth * 0.55);
+          const accent = shadeColor(PALETTE.gold, light * 1.1, warmth * 0.5);
+          ctx.fillStyle = wood;
+          // Legs
+          ctx.fillRect(-s * 0.095, -s * 0.16, s * 0.024, s * 0.16);
+          ctx.fillRect(-s * 0.035, -s * 0.14, s * 0.022, s * 0.14);
+          ctx.fillRect(s * 0.038, -s * 0.15, s * 0.022, s * 0.15);
+          ctx.fillRect(s * 0.082, -s * 0.16, s * 0.024, s * 0.16);
+          // Body
+          ctx.beginPath();
+          ctx.ellipse(0, -s * 0.175, s * 0.12, s * 0.058, -0.05, 0, Math.PI * 2);
+          ctx.fill();
+          // Neck & head
+          ctx.beginPath();
+          ctx.moveTo(s * 0.065, -s * 0.2);
+          ctx.lineTo(s * 0.135, -s * 0.33);
+          ctx.lineTo(s * 0.17, -s * 0.31);
+          ctx.lineTo(s * 0.11, -s * 0.17);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(s * 0.165, -s * 0.325, s * 0.055, s * 0.03, 0.15, 0, Math.PI * 2);
+          ctx.fill();
+          // Delicate antlers
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = Math.max(1.2, s * 0.014);
+          ctx.beginPath();
+          ctx.moveTo(s * 0.145, -s * 0.35);
+          ctx.lineTo(s * 0.115, -s * 0.43);
+          ctx.moveTo(s * 0.13, -s * 0.39);
+          ctx.lineTo(s * 0.165, -s * 0.425);
+          ctx.stroke();
+
+          ctx.restore();
+        } else if (prop.type === "star") {
+          // Brass stem
+          ctx.strokeStyle = shadeColor(PALETTE.gold, light, warmth * 0.4);
+          ctx.lineWidth = Math.max(1.2, s * 0.016);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x, p.y - s * 0.2);
+          ctx.stroke();
+
+          // Carved 5-point golden star
+          const cy = p.y - s * 0.24;
+          const outer = s * 0.105;
+          const inner = s * 0.046;
+          ctx.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const rad = i % 2 === 0 ? outer : inner;
+            const a = (i * Math.PI) / 5 - Math.PI / 2;
+            const sx = p.x + Math.cos(a) * rad;
+            const sy = cy + Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.55, warmth * 0.6);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(255, 240, 190, ${0.45 * state.ambientWarmth})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+
+      /**
+       * Draws the upper decorative scalloped crown gallery ring supported by the 6 pillars.
+       */
+      function drawCrownRing() {
+        const y = 3.24;
+        const r = PILLAR_RING_R * 0.9;
+        drawDisc(y + 0.06, r, 0.075, PALETTE.walnutLight, PALETTE.walnutDark, true);
+
+        // Little gold finial beads on top of each pillar corner
+        for (let i = 0; i < NUM_CANDLES; i++) {
+          const theta = hexToAngle(i, NUM_CANDLES);
+          const fx = Math.cos(theta) * (PILLAR_RING_R * 0.88);
+          const fz = Math.sin(theta) * (PILLAR_RING_R * 0.88);
+          const fp = project(fx, y + 0.11, fz);
+          const warmth = sampleCandleWarmth(fx, y, fz);
+          ctx.fillStyle = shadeColor(PALETTE.gold, 0.52 + state.ambientWarmth * 0.45, warmth * 0.5);
+          ctx.beginPath();
+          ctx.arc(fp.x, fp.y, Math.max(2.5, fp.scale * 0.042), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /**
+       * Draws the spoked wooden turbine fan wheel with 12 genuinely 3D-pitched angled flat blades.
+       */
+      function drawTurbineFan() {
+        const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
+        const sinP = Math.sin(pitchRad);
+        const cosP = Math.cos(pitchRad);
+
+        // Prepare each blade sorted back-to-front by center depth
+        const blades = [];
+        for (let i = 0; i < NUM_BLADES; i++) {
+          const a = (i / NUM_BLADES) * Math.PI * 2 + state.angle;
+          const dirX = Math.cos(a);
+          const dirZ = Math.sin(a);
+          // Tangential unit vector around Y axis
+          const tanX = -dirZ;
+          const tanZ = dirX;
+
+          const rInner = 0.46;
+          const rOuter = FAN_RADIUS;
+          const halfWidth = 0.165;
+
+          // Pitch rotates the blade's width vector around the radial spoke axis
+          const wx = tanX * cosP * halfWidth;
+          const wy = sinP * halfWidth;
+          const wz = tanZ * cosP * halfWidth;
+
+          const c0 = { x: dirX * rInner - wx, y: FAN_Y - wy, z: dirZ * rInner - wz };
+          const c1 = { x: dirX * rInner + wx, y: FAN_Y + wy, z: dirZ * rInner + wz };
+          const c2 = { x: dirX * rOuter + wx, y: FAN_Y + wy, z: dirZ * rOuter + wz };
+          const c3 = { x: dirX * rOuter - wx, y: FAN_Y - wy, z: dirZ * rOuter - wz };
+
+          const midR = (rInner + rOuter) * 0.5;
+          const midX = dirX * midR;
+          const midZ = dirZ * midR;
+
+          // Surface normal of blade (used for warm underside lighting vs cooler top)
+          const ny = cosP;
+          const nt = -sinP;
+          const normZ = nt * tanZ;
+
+          blades.push({
+            a,
+            spokeStart: project(dirX * 0.14, FAN_Y, dirZ * 0.14),
+            spokeEnd: project(dirX * rInner, FAN_Y, dirZ * rInner),
+            corners: [project(c0.x, c0.y, c0.z), project(c1.x, c1.y, c1.z), project(c2.x, c2.y, c2.z), project(c3.x, c3.y, c3.z)],
+            depth: midZ,
+            midX,
+            midZ,
+            ny,
+            normZ,
+          });
+        }
+
+        blades.sort((a, b) => a.depth - b.depth);
+
+        // Draw hub & upper finial spire behind front blades / over back blades
+        const drawBlade = (b) => {
+          const warmth = sampleCandleWarmth(b.midX, FAN_Y, b.midZ);
+          // When pitched up or facing camera, modulate brightness smoothly
+          const facing = Math.abs(b.ny) * 0.45 + Math.max(0, b.normZ) * 0.55;
+          const light = 0.36 + facing * 0.34 + state.ambientWarmth * 0.38;
+
+          // Radial wooden spoke
+          ctx.beginPath();
+          ctx.moveTo(b.spokeStart.x, b.spokeStart.y);
+          ctx.lineTo(b.spokeEnd.x, b.spokeEnd.y);
+          ctx.strokeStyle = shadeColor(PALETTE.walnutLight, 0.44 + state.ambientWarmth * 0.34, warmth * 0.45);
+          ctx.lineWidth = Math.max(2, b.spokeStart.scale * 0.032);
+          ctx.stroke();
+
+          // Flat angled wooden paddle blade
+          const [p0, p1, p2, p3] = b.corners;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.lineTo(p3.x, p3.y);
+          ctx.closePath();
+
+          const g = ctx.createLinearGradient(p0.x, p0.y, p2.x, p2.y);
+          g.addColorStop(0, shadeColor(PALETTE.birchMid, light * 0.96, warmth * 0.72));
+          g.addColorStop(1, shadeColor(PALETTE.birchLight, light * 1.08, warmth * 0.55));
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          ctx.strokeStyle = shadeColor(PALETTE.walnutDark, 0.4 + state.ambientWarmth * 0.25, warmth * 0.35, 0.72);
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+
+          // Thin painted crimson tip stripe on each outer blade edge (classic Erzgebirge touch)
+          const tipA = { x: p2.x + (p1.x - p2.x) * 0.14, y: p2.y + (p1.y - p2.y) * 0.14 };
+          const tipB = { x: p3.x + (p0.x - p3.x) * 0.14, y: p3.y + (p0.y - p3.y) * 0.14 };
+          ctx.beginPath();
+          ctx.moveTo(tipA.x, tipA.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.lineTo(p3.x, p3.y);
+          ctx.lineTo(tipB.x, tipB.y);
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(PALETTE.crimson, 0.48 + state.ambientWarmth * 0.38, warmth * 0.5, 0.78);
+          ctx.fill();
+        };
+
+        // Back half of blades
+        for (const b of blades) {
+          if (b.depth < 0) drawBlade(b);
+        }
+
+        // Hub & carved brass-capped top finial spire
+        const hubBase = project(0, FAN_Y - 0.12, 0);
+        const hubTop = project(0, FAN_Y + 0.14, 0);
+        const finialMid = project(0, FAN_Y + 0.36, 0);
+        const finialTip = project(0, FAN_Y + 0.72, 0);
+        const hubW = Math.max(8, hubBase.scale * 0.18);
+        const hubWarmth = sampleCandleWarmth(0, FAN_Y, 0);
+
+        // Hub cylinder
+        const hubGrad = ctx.createLinearGradient(hubBase.x - hubW, 0, hubBase.x + hubW, 0);
+        hubGrad.addColorStop(0, shadeColor(PALETTE.walnutDark, 0.38, hubWarmth * 0.3));
+        hubGrad.addColorStop(0.45, shadeColor(PALETTE.walnutLight, 0.62 + state.ambientWarmth * 0.35, hubWarmth * 0.55));
+        hubGrad.addColorStop(1, shadeColor(PALETTE.walnutDark, 0.32, hubWarmth * 0.25));
+        ctx.fillStyle = hubGrad;
+        ctx.beginPath();
+        ctx.ellipse(hubBase.x, hubBase.y, hubW, hubW * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(hubBase.x - hubW, hubTop.y, hubW * 2, hubBase.y - hubTop.y);
+        ctx.beginPath();
+        ctx.ellipse(hubTop.x, hubTop.y, hubW, hubW * 0.32, 0, 0, Math.PI * 2);
+        ctx.fillStyle = shadeColor(PALETTE.birchMid, 0.55 + state.ambientWarmth * 0.32, hubWarmth * 0.45);
+        ctx.fill();
+
+        // Pointed turned spire finial
+        ctx.beginPath();
+        ctx.moveTo(finialTip.x, finialTip.y);
+        ctx.lineTo(finialMid.x - hubW * 0.28, finialMid.y);
+        ctx.lineTo(hubTop.x - hubW * 0.46, hubTop.y);
+        ctx.lineTo(hubTop.x + hubW * 0.46, hubTop.y);
+        ctx.lineTo(finialMid.x + hubW * 0.28, finialMid.y);
+        ctx.closePath();
+        ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.52 + state.ambientWarmth * 0.38, hubWarmth * 0.45);
+        ctx.fill();
+
+        // Gold finial ball
+        ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.45, hubWarmth * 0.6);
+        ctx.beginPath();
+        ctx.arc(finialMid.x, finialMid.y, hubW * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Front half of blades
+        for (const b of blades) {
+          if (b.depth >= 0) drawBlade(b);
+        }
+      }
+
+      /**
+       * Draws a single candle holder arm, beeswax candle, wick, and organically flickering flame.
+       */
+      function drawCandle(c) {
+        const baseX = Math.cos(c.theta) * (BASE_RADIUS * 0.88);
+        const baseZ = Math.sin(c.theta) * (BASE_RADIUS * 0.88);
+        const pArmStart = project(baseX * 0.86, 0.21, baseZ * 0.86);
+        const pSaucer = project(c.x, c.baseY, c.z);
+        const pTop = project(c.x, c.baseY + c.height, c.z);
+        const scale = pSaucer.scale;
+
+        c.screenBase.x = pSaucer.x;
+        c.screenBase.y = pSaucer.y;
+
+        // Curved walnut arm connecting base to drip saucer
+        ctx.strokeStyle = shadeColor(PALETTE.walnutLight, 0.46 + state.ambientWarmth * 0.32, c.intensity * 0.35);
+        ctx.lineWidth = Math.max(3, scale * 0.055);
+        ctx.beginPath();
+        ctx.moveTo(pArmStart.x, pArmStart.y);
+        ctx.lineTo(pSaucer.x, pSaucer.y + scale * 0.02);
+        ctx.stroke();
+
+        // Drip saucer (walnut + brass rim)
+        const srx = scale * 0.145;
+        const sry = scale * 0.048;
+        ctx.fillStyle = shadeColor(PALETTE.walnutDark, 0.42 + state.ambientWarmth * 0.3, c.intensity * 0.3);
+        ctx.beginPath();
+        ctx.ellipse(pSaucer.x, pSaucer.y + 3, srx, sry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shadeColor(PALETTE.gold, 0.56 + state.ambientWarmth * 0.36, c.intensity * 0.45);
+        ctx.beginPath();
+        ctx.ellipse(pSaucer.x, pSaucer.y, srx, sry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Beeswax candle body
+        const cw = Math.max(6, scale * 0.105);
+        const candleGrad = ctx.createLinearGradient(pSaucer.x - cw * 0.5, 0, pSaucer.x + cw * 0.5, 0);
+        const wLit = 0.45 + state.ambientWarmth * 0.32 + c.intensity * 0.3;
+        candleGrad.addColorStop(0, shadeColor([206, 186, 152], wLit * 0.85, c.intensity * 0.25));
+        candleGrad.addColorStop(0.42, shadeColor(PALETTE.wax, wLit * 1.08, c.intensity * 0.4));
+        candleGrad.addColorStop(1, shadeColor([190, 168, 134], wLit * 0.8, c.intensity * 0.2));
+
+        ctx.fillStyle = candleGrad;
+        ctx.beginPath();
+        ctx.moveTo(pSaucer.x - cw * 0.5, pSaucer.y);
+        ctx.lineTo(pTop.x - cw * 0.46, pTop.y);
+        ctx.lineTo(pTop.x + cw * 0.46, pTop.y);
+        ctx.lineTo(pSaucer.x + cw * 0.5, pSaucer.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glowing warm top wax pool when lit
+        ctx.beginPath();
+        ctx.ellipse(pTop.x, pTop.y, cw * 0.46, cw * 0.15, 0, 0, Math.PI * 2);
+        ctx.fillStyle =
+          c.intensity > 0.1
+            ? shadeColor([255, 224, 154], 0.72 + c.intensity * 0.35, c.intensity * 0.55)
+            : shadeColor([218, 204, 178], 0.55, 0);
+        ctx.fill();
+
+        // Subtle wax drip detail on alternating candles
+        if (c.index % 2 === 0) {
+          ctx.fillStyle = shadeColor(PALETTE.wax, wLit * 0.92, c.intensity * 0.28, 0.88);
+          ctx.beginPath();
+          ctx.roundRect(pTop.x + cw * 0.16, pTop.y, cw * 0.14, (pSaucer.y - pTop.y) * 0.34, 4);
+          ctx.fill();
+        }
+
+        // Wick
+        const wickTipX = pTop.x;
+        const wickTipY = pTop.y - scale * 0.068;
+        ctx.strokeStyle = "#261a14";
+        ctx.lineWidth = Math.max(1.4, scale * 0.014);
+        ctx.beginPath();
+        ctx.moveTo(pTop.x, pTop.y);
+        ctx.lineTo(wickTipX, wickTipY);
+        ctx.stroke();
+
+        // Brief cooling orange ember tip right after blowing out
+        if (!c.lit && c.emberGlow > 0.04) {
+          ctx.fillStyle = `rgba(255, 118, 32, ${c.emberGlow * 0.95})`;
+          ctx.beginPath();
+          ctx.arc(wickTipX, wickTipY, Math.max(1.8, scale * 0.022), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Save clickable hit area around candle flame/top
+        c.screenTip.x = wickTipX;
+        c.screenTip.y = wickTipY - scale * 0.08;
+        c.screenTip.r = Math.max(22, scale * 0.28);
+
+        // Hover ring when cursor is over this candle
+        if (state.hoveredCandle === c.index) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(255, 224, 160, 0.52)";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(c.screenTip.x, c.screenTip.y + scale * 0.03, Math.max(16, scale * 0.22), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Layered flickering organic flame
+        if (c.intensity > 0.02) {
+          const inten = c.intensity;
+          const fl = c.flicker;
+          const flameH = scale * (0.28 + 0.05 * fl) * (0.35 + 0.65 * inten);
+          const flameW = scale * 0.072 * (0.5 + 0.5 * inten);
+          const tipOffset = c.swayX * scale * 0.14;
+
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+
+          // 1. Wide soft ambient radial glow
+          const glowR = scale * (1.28 + 0.25 * fl) * inten;
+          const glow = ctx.createRadialGradient(
+            wickTipX + tipOffset * 0.3,
+            wickTipY - flameH * 0.45,
+            0,
+            wickTipX,
+            wickTipY - flameH * 0.45,
+            glowR
+          );
+          glow.addColorStop(0, `rgba(255, 198, 102, ${0.34 * inten})`);
+          glow.addColorStop(0.28, `rgba(255, 144, 48, ${0.15 * inten})`);
+          glow.addColorStop(0.65, `rgba(218, 86, 22, ${0.045 * inten})`);
+          glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(wickTipX, wickTipY - flameH * 0.45, glowR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 2. Outer teardrop amber flame body
+          ctx.beginPath();
+          ctx.moveTo(wickTipX, wickTipY + 2);
+          ctx.bezierCurveTo(
+            wickTipX - flameW * 1.15,
+            wickTipY - flameH * 0.28,
+            wickTipX - flameW * 0.45 + tipOffset * 0.6,
+            wickTipY - flameH * 0.78,
+            wickTipX + tipOffset,
+            wickTipY - flameH
+          );
+          ctx.bezierCurveTo(
+            wickTipX + flameW * 0.45 + tipOffset * 0.6,
+            wickTipY - flameH * 0.78,
+            wickTipX + flameW * 1.15,
+            wickTipY - flameH * 0.28,
+            wickTipX,
+            wickTipY + 2
+          );
+          const bodyGrad = ctx.createLinearGradient(wickTipX, wickTipY, wickTipX + tipOffset, wickTipY - flameH);
+          bodyGrad.addColorStop(0, `rgba(255, 118, 22, ${0.9 * inten})`);
+          bodyGrad.addColorStop(0.55, `rgba(255, 194, 72, ${0.95 * inten})`);
+          bodyGrad.addColorStop(1, `rgba(255, 130, 32, ${0.25 * inten})`);
+          ctx.fillStyle = bodyGrad;
+          ctx.fill();
+
+          // 3. Bright incandescent inner core
+          const innerH = flameH * 0.54;
+          const innerW = flameW * 0.52;
+          ctx.beginPath();
+          ctx.moveTo(wickTipX, wickTipY);
+          ctx.quadraticCurveTo(wickTipX - innerW, wickTipY - innerH * 0.45, wickTipX + tipOffset * 0.35, wickTipY - innerH);
+          ctx.quadraticCurveTo(wickTipX + innerW, wickTipY - innerH * 0.45, wickTipX, wickTipY);
+          ctx.fillStyle = `rgba(255, 248, 214, ${0.96 * inten})`;
+          ctx.fill();
+
+          // 4. Tiny cool blue base cup right above the wick
+          ctx.fillStyle = `rgba(110, 168, 255, ${0.38 * inten})`;
+          ctx.beginPath();
+          ctx.ellipse(wickTipX, wickTipY - 1, innerW * 0.72, innerW * 0.42, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        }
+      }
+
+      /**
+       * Draws subtle rising translucent convection ribbons & wisps from each lit candle
+       * upward toward the angled turbine blades.
+       */
+      function drawAirflowRibbons() {
+        if (!state.showAirflow) return;
+        const t = state.time;
+
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+
+        for (const c of state.candles) {
+          if (c.intensity < 0.08) continue;
+
+          const startY = c.baseY + c.height + 0.24;
+          const endY = FAN_Y + 0.55;
+          const steps = 18;
+
+          // Two wispy parallel streams per candle
+          for (let stream = 0; stream < 2; stream++) {
+            const offsetPhase = c.phase + stream * 2.1;
+            ctx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              const y = startY + (endY - startY) * u;
+              const wave = Math.sin(u * 5.2 - t * 2.6 + offsetPhase) * (0.04 + u * 0.14);
+              const draftShift = state.draft * u * u * 0.55;
+              // Slight inward pull toward the turbine blades at the top
+              const pull = 1 - u * 0.16;
+              const x = c.x * pull + wave + draftShift;
+              const z = c.z * pull + Math.cos(u * 4.5 - t * 2.1 + offsetPhase) * (0.03 + u * 0.08);
+              const p = project(x, y, z);
+              if (s === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            const grad = ctx.createLinearGradient(
+              project(c.x, startY, c.z).x,
+              project(c.x, startY, c.z).y,
+              project(c.x, endY, c.z).x,
+              project(c.x, endY, c.z).y
+            );
+            const alpha = (stream === 0 ? 0.16 : 0.09) * c.intensity;
+            grad.addColorStop(0, `rgba(255, 200, 120, ${alpha})`);
+            grad.addColorStop(0.65, `rgba(255, 168, 86, ${alpha * 0.72})`);
+            grad.addColorStop(1, "rgba(255, 140, 60, 0)");
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = stream === 0 ? 2.4 : 1.3;
+            ctx.lineCap = "round";
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawParticlesAndSmoke() {
+        // Rising heat wisps & tiny glowing embers
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+        for (const p of state.particles) {
+          const lifeRatio = p.life / p.maxLife;
+          const fade = Math.sin(lifeRatio * Math.PI);
+          const proj = project(p.x, p.y, p.z);
+          const rad = Math.max(1.2, p.size * proj.scale * (0.7 + lifeRatio * 0.7));
+
+          if (p.ember) {
+            ctx.fillStyle = `rgba(255, 210, 120, ${fade * 0.72})`;
+            ctx.beginPath();
+            ctx.arc(proj.x, proj.y, rad * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (state.showAirflow) {
+            ctx.fillStyle = `rgba(255, 186, 108, ${fade * 0.22})`;
+            ctx.beginPath();
+            ctx.arc(proj.x, proj.y, rad * 1.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // Extinguished candle smoke wisps
+        ctx.save();
+        for (const s of state.smoke) {
+          const lifeRatio = s.life / s.maxLife;
+          const alpha = (1 - lifeRatio) * 0.26;
+          const proj = project(s.x, s.y, s.z);
+          const r = Math.max(3, s.size * proj.scale);
+          const sg = ctx.createRadialGradient(proj.x, proj.y, 0, proj.x, proj.y, r);
+          sg.addColorStop(0, `rgba(218, 206, 194, ${alpha})`);
+          sg.addColorStop(1, "rgba(180, 168, 158, 0)");
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      /* =====================================================================
+       * Main Painter's-Algorithm Render Pipeline
+       * ===================================================================== */
+      function render() {
+        drawBackground();
+
+        // Sort pillars & candles by Z depth so front ones overlap tiers properly
+        const pillars = [];
+        for (let i = 0; i < NUM_CANDLES; i++) {
+          const theta = hexToAngle(i, NUM_CANDLES);
+          pillars.push({ theta, z: Math.sin(theta) * PILLAR_RING_R });
+        }
+        const backPillars = pillars.filter((p) => p.z < 0).sort((a, b) => a.z - b.z);
+        const frontPillars = pillars.filter((p) => p.z >= 0).sort((a, b) => a.z - b.z);
+
+        const backCandles = state.candles.filter((c) => c.z < 0).sort((a, b) => a.z - b.z);
+        const frontCandles = state.candles.filter((c) => c.z >= 0).sort((a, b) => a.z - b.z);
+
+        // 1. Hexagonal carved walnut & birch base plinth
+        drawPolygonPrism(0.0, 0.16, BASE_RADIUS, 6, Math.PI / 6, PALETTE.walnutLight, PALETTE.walnutDark, PALETTE.crimson);
+        drawPolygonPrism(0.16, 0.25, BASE_RADIUS * 0.86, 6, Math.PI / 6, PALETTE.birchMid, PALETTE.walnutLight, PALETTE.gold);
+
+        // 2. Back outer pillars & back candles
+        for (const p of backPillars) drawPillar(p.theta);
+        for (const c of backCandles) drawCandle(c);
+
+        // 3. Lower spindle + 3 rotating tiers (each with back/front sorted figures)
+        drawSpindleSegment(0.24, TIERS[0].y);
+        for (let tIdx = 0; tIdx < TIERS.length; tIdx++) {
+          const tier = TIERS[tIdx];
+          drawDisc(tier.y, tier.radius, tier.thickness, PALETTE.birchLight, PALETTE.walnutDark, true);
+
+          const props = tierProps[tier.kind].map((prop) => ({
+            prop,
+            z: Math.sin(prop.angle + state.angle) * prop.r,
+          }));
+          const backProps = props.filter((p) => p.z < 0).sort((a, b) => a.z - b.z);
+          const frontProps = props.filter((p) => p.z >= 0).sort((a, b) => a.z - b.z);
+
+          for (const item of backProps) drawTierProp(item.prop, tier.y);
+
+          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : FAN_Y;
+          drawSpindleSegment(tier.y, nextY);
+
+          for (const item of frontProps) drawTierProp(item.prop, tier.y);
+        }
+
+        // 4. Upper scalloped crown ring & turbine fan wheel
+        drawCrownRing();
+        drawTurbineFan();
+
+        // 5. Front outer pillars & front candles
+        for (const p of frontPillars) drawPillar(p.theta);
+        for (const c of frontCandles) drawCandle(c);
+
+        // 6. Rising convection airflow ribbons & ember/smoke particles
+        drawAirflowRibbons();
+        drawParticlesAndSmoke();
+      }
+
+      /* =====================================================================
+       * HUD Wiring & Interactions
+       * ===================================================================== */
+      const hudToggle = document.getElementById("hudToggle");
+      const hudPanel = document.getElementById("hudPanel");
+      const statusDot = document.getElementById("statusDot");
+      const pausedBadge = document.getElementById("pausedBadge");
+      const metricRpm = document.getElementById("metricRpm");
+      const metricCandles = document.getElementById("metricCandles");
+      const metricDir = document.getElementById("metricDir");
+      const toggleAllCandlesBtn = document.getElementById("toggleAllCandlesBtn");
+      const togglePauseBtn = document.getElementById("togglePauseBtn");
+      const pitchSlider = document.getElementById("pitchSlider");
+      const pitchVal = document.getElementById("pitchVal");
+      const draftSlider = document.getElementById("draftSlider");
+      const draftVal = document.getElementById("draftVal");
+      const airflowToggle = document.getElementById("airflowToggle");
+      const soundToggle = document.getElementById("soundToggle");
+
+      let panelOpen = false;
+
+      function setPanelOpen(open) {
+        panelOpen = open;
+        hudPanel.classList.toggle("collapsed", !open);
+        hudToggle.setAttribute("aria-expanded", String(open));
+      }
+
+      function updateHudMetrics() {
+        const rpm = (Math.abs(state.omega) * 60) / (Math.PI * 2);
+        const litCount = state.candles.filter((c) => c.lit).length;
+
+        metricRpm.textContent = rpm.toFixed(1);
+        metricCandles.textContent = `${litCount} / ${NUM_CANDLES}`;
+
+        if (rpm < 0.25) {
+          metricDir.textContent = "—";
+        } else {
+          metricDir.textContent = state.omega >= 0 ? "CW ↻" : "CCW ↺";
+        }
+
+        toggleAllCandlesBtn.textContent = litCount > 0 ? "Blow Out All" : "Light All";
+        togglePauseBtn.textContent = state.paused ? "Resume" : "Pause";
+        statusDot.classList.toggle("paused", state.paused);
+        pausedBadge.classList.toggle("visible", state.paused);
+      }
+
+      function toggleCandle(index) {
+        const c = state.candles[index];
+        if (!c) return;
+        c.lit = !c.lit;
+        if (!c.lit) {
+          c.emberGlow = 1;
+          spawnSmokePuff(c, 5);
+        }
+        if (audio.initialized) playCandlePuff(c.lit);
+        updateHudMetrics();
+      }
+
+      function toggleAllCandles() {
+        const anyLit = state.candles.some((c) => c.lit);
+        for (const c of state.candles) {
+          c.lit = !anyLit;
+          if (!c.lit) {
+            c.emberGlow = 1;
+            spawnSmokePuff(c, 4);
+          }
+        }
+        if (audio.initialized) playCandlePuff(!anyLit);
+        updateHudMetrics();
+      }
+
+      function togglePause() {
+        state.paused = !state.paused;
+        updateHudMetrics();
+      }
+
+      function toggleAirflow() {
+        state.showAirflow = !state.showAirflow;
+        airflowToggle.checked = state.showAirflow;
+      }
+
+      hudToggle.addEventListener("click", () => setPanelOpen(!panelOpen));
+      toggleAllCandlesBtn.addEventListener("click", toggleAllCandles);
+      togglePauseBtn.addEventListener("click", togglePause);
+
+      pitchSlider.addEventListener("input", () => {
+        const val = Number(pitchSlider.value);
+        state.bladePitchDeg = val;
+        pitchVal.textContent = val > 0 ? `+${val}°` : `${val}°`;
+      });
+
+      draftSlider.addEventListener("input", () => {
+        const val = Number(draftSlider.value);
+        state.draft = val / 100;
+        draftVal.textContent = `${val}%`;
+      });
+
+      airflowToggle.addEventListener("change", () => {
+        state.showAirflow = airflowToggle.checked;
+      });
+
+      soundToggle.addEventListener("change", () => {
+        state.soundEnabled = soundToggle.checked;
+        if (state.soundEnabled) {
+          initAudio();
+          if (audio.ctx && audio.ctx.state === "suspended") {
+            audio.ctx.resume();
+          }
+        }
+      });
+
+      // Keyboard shortcuts: Space, L, A, H
+      window.addEventListener("keydown", (e) => {
+        if (e.target.tagName === "INPUT" && e.target.type === "range" && e.code !== "Space") {
+          return;
+        }
+        if (e.code === "Space") {
+          e.preventDefault();
+          togglePause();
+        } else if (e.key === "l" || e.key === "L") {
+          toggleAllCandles();
+        } else if (e.key === "a" || e.key === "A") {
+          toggleAirflow();
+        } else if (e.key === "h" || e.key === "H") {
+          setPanelOpen(!panelOpen);
+        }
+      });
+
+      // Pointer hit-testing for clicking individual candles
+      function findHoveredCandle(mx, my) {
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < state.candles.length; i++) {
+          const c = state.candles[i];
+          const dx = mx - c.screenTip.x;
+          const dy = my - c.screenTip.y;
+          const d = Math.hypot(dx, dy);
+          if (d < c.screenTip.r && d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      }
+
+      canvas.addEventListener("pointermove", (e) => {
+        const idx = findHoveredCandle(e.clientX, e.clientY);
+        state.hoveredCandle = idx;
+        canvas.style.cursor = idx >= 0 ? "pointer" : "default";
+      });
+
+      canvas.addEventListener("pointerdown", (e) => {
+        const idx = findHoveredCandle(e.clientX, e.clientY);
+        if (idx >= 0) {
+          toggleCandle(idx);
+        }
+      });
+
+      canvas.addEventListener("pointerleave", () => {
+        state.hoveredCandle = -1;
+        canvas.style.cursor = "default";
+      });
+
+      /* =====================================================================
+       * Animation Loop
+       * ===================================================================== */
+      let lastTime = performance.now();
+      let hudTick = 0;
+
+      function loop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(rawDt, 0.05);
+
+        if (!state.paused) {
+          stepSimulation(dt);
+        } else {
+          updateAudio(dt, 0);
+        }
+
+        render();
+
+        hudTick += dt;
+        if (hudTick > 0.1) {
+          hudTick = 0;
+          updateHudMetrics();
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      updateHudMetrics();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
