@@ -609,6 +609,7 @@
         soundEnabled: false,
         hoveredCandle: -1,
         ambientWarmth: 1,
+        wind: { x: 0, z: 0, gust: 0, angle: 0.3, speed: 0 },
         candles: [],
         particles: [],
         smoke: [],
@@ -628,9 +629,17 @@
           lit: true,
           intensity: 1,
           flicker: 1,
+          stretch: 1,
           phase: i * 1.73 + Math.random() * 2,
           swayX: 0,
           swayZ: 0,
+          midSwayX: 0,
+          midSwayZ: 0,
+          swayVelX: 0,
+          swayVelZ: 0,
+          localWindX: 0,
+          localWindZ: 0,
+          gustPulse: 0,
           screenTip: { x: 0, y: 0, r: 22 },
           screenBase: { x: 0, y: 0 },
           emberGlow: 0,
@@ -817,14 +826,13 @@
        * Convection Particles & Smoke
        * ===================================================================== */
       function spawnHeatParticle(candle) {
-        const draftX = state.draft * 0.45;
         state.particles.push({
-          x: candle.x + candle.swayX * 0.04 + (Math.random() - 0.5) * 0.08,
+          x: candle.x + candle.swayX * 0.06 + (Math.random() - 0.5) * 0.08,
           y: candle.baseY + candle.height + 0.18,
-          z: candle.z + candle.swayZ * 0.04 + (Math.random() - 0.5) * 0.08,
-          vx: draftX * (0.25 + Math.random() * 0.25) + (Math.random() - 0.5) * 0.08,
+          z: candle.z + candle.swayZ * 0.06 + (Math.random() - 0.5) * 0.08,
+          vx: state.wind.x * (0.28 + Math.random() * 0.22) + (Math.random() - 0.5) * 0.08,
           vy: 0.78 + Math.random() * 0.55,
-          vz: (Math.random() - 0.5) * 0.08,
+          vz: state.wind.z * (0.28 + Math.random() * 0.22) + (Math.random() - 0.5) * 0.08,
           life: 0,
           maxLife: 2.6 + Math.random() * 1.8,
           size: 0.02 + Math.random() * 0.028,
@@ -839,15 +847,25 @@
             x: candle.x + (Math.random() - 0.5) * 0.05,
             y: candle.baseY + candle.height + 0.09,
             z: candle.z + (Math.random() - 0.5) * 0.05,
-            vx: state.draft * 0.35 + (Math.random() - 0.5) * 0.09,
+            vx: state.wind.x * 0.42 + (Math.random() - 0.5) * 0.09,
             vy: 0.38 + Math.random() * 0.24,
-            vz: (Math.random() - 0.5) * 0.06,
+            vz: state.wind.z * 0.42 + (Math.random() - 0.5) * 0.06,
             life: 0,
             maxLife: 1.5 + Math.random() * 1.2,
             size: 0.05 + Math.random() * 0.05,
             phase: Math.random() * Math.PI * 2,
           });
         }
+      }
+
+      /* Smooth non-repeating 1D pseudo-noise for organic flicker & breeze gusts */
+      function softNoise(x) {
+        return (
+          Math.sin(x) * 0.5 +
+          Math.sin(x * 2.13 + 1.4) * 0.28 +
+          Math.sin(x * 3.79 + 4.1) * 0.15 +
+          Math.sin(x * 6.41 + 2.3) * 0.07
+        );
       }
 
       /* =====================================================================
@@ -857,10 +875,25 @@
         state.time += dt;
         const t = state.time;
 
-        // Global subtle breeze direction oscillates slowly
-        const breezeWave = Math.sin(t * 0.9) * 0.65 + Math.sin(t * 2.15) * 0.35;
-        const breezeGust = 0.55 + 0.45 * Math.sin(t * 0.43 + 1.1);
-        const draftMag = state.draft * breezeGust;
+        // Fluctuating wind field that slowly shifts direction, breathes in calm lulls,
+        // and sends occasional gentle gusting eddies sweeping across the pyramid.
+        const windAngle =
+          t * 0.16 +
+          Math.sin(t * 0.27 + 0.8) * 1.35 +
+          Math.sin(t * 0.11 + 2.6) * 0.9;
+        const gustWave = Math.max(
+          0,
+          Math.pow(0.5 + 0.5 * Math.sin(t * 0.38 + Math.sin(t * 0.19) * 1.4), 2.4)
+        );
+        const eddy = 0.72 + 0.28 * softNoise(t * 0.95 + 3.2);
+        const baseWind = state.draft * 0.92;
+        const windSpeed = baseWind * (0.28 + 0.95 * gustWave) * eddy + (state.draft > 0.01 ? 0.035 * (0.5 + 0.5 * softNoise(t * 1.2)) : 0);
+
+        state.wind.angle = windAngle;
+        state.wind.gust = gustWave;
+        state.wind.speed = windSpeed;
+        state.wind.x = Math.cos(windAngle) * windSpeed;
+        state.wind.z = Math.sin(windAngle) * windSpeed;
 
         let totalHeat = 0;
         for (let i = 0; i < state.candles.length; i++) {
@@ -873,29 +906,58 @@
             c.emberGlow = Math.max(0, c.emberGlow - dt * 0.45);
           }
 
-          // Organic multi-frequency flicker
-          const rawFlicker =
-            0.91 +
-            0.05 * Math.sin(t * 7.2 + c.phase) +
-            0.03 * Math.sin(t * 14.8 + c.phase * 1.9) +
-            0.02 * Math.sin(t * 23.4 + c.phase * 0.7);
-          const draftFlicker = draftMag * 0.14 * Math.sin(t * 11.5 + c.phase * 2.3);
-          c.flicker = Math.max(0.68, Math.min(1.16, rawFlicker + draftFlicker));
+          // Spatially delayed breeze so a gust sweeps across the candles one side to the other
+          const windProj = c.x * Math.cos(windAngle) + c.z * Math.sin(windAngle);
+          const sweepPhase = t * 1.35 - windProj * 0.85;
+          const localGust =
+            0.55 +
+            0.45 * Math.sin(sweepPhase) +
+            0.22 * softNoise(t * 2.4 + c.phase * 1.1);
+          const localMag = Math.max(0, windSpeed * localGust);
+          const localDirAngle = windAngle + softNoise(t * 1.15 + c.phase * 1.7) * 0.42;
 
-          // Flame sway driven by breeze + minor convection jitter
+          c.localWindX = Math.cos(localDirAngle) * localMag;
+          c.localWindZ = Math.sin(localDirAngle) * localMag;
+          c.gustPulse = Math.min(1.5, localMag * 2.1);
+
+          // Organic multi-frequency flicker & lively micro-flutter during gusts
+          const baseFlicker =
+            0.93 +
+            0.065 * softNoise(t * 5.2 + c.phase) +
+            0.035 * softNoise(t * 13.7 + c.phase * 2.1);
+          const flutter =
+            (0.05 + localMag * 0.36) * softNoise(t * 18.5 + c.phase * 3.1);
+          c.flicker = Math.max(0.62, Math.min(1.26, baseFlicker + flutter));
+
+          // Flame height stretches gracefully upward in calm moments & compresses slightly when bent by wind
+          const calmStretch = 1.0 + 0.08 * softNoise(t * 4.1 + c.phase * 1.5);
+          const windLean = Math.hypot(c.swayX, c.swayZ);
+          const targetStretch = Math.max(0.76, Math.min(1.24, calmStretch - windLean * 0.16 + Math.abs(flutter) * 0.18));
+          c.stretch += (targetStretch - c.stretch) * Math.min(1, dt * 10);
+
+          // Spring-damped flame tip sway so gusts produce a realistic whip & settle back smoothly
           const targetSwayX =
-            draftMag * (0.48 + 0.28 * breezeWave) +
-            0.06 * Math.sin(t * 5.2 + c.phase);
+            c.localWindX * 1.48 +
+            (0.065 + localMag * 0.14) * softNoise(t * 6.8 + c.phase);
           const targetSwayZ =
-            draftMag * 0.12 * Math.cos(t * 3.1 + c.phase) +
-            0.03 * Math.cos(t * 4.4 + c.phase * 1.3);
-          c.swayX += (targetSwayX - c.swayX) * Math.min(1, dt * 8);
-          c.swayZ += (targetSwayZ - c.swayZ) * Math.min(1, dt * 8);
+            c.localWindZ * 1.48 +
+            (0.045 + localMag * 0.12) * softNoise(t * 5.9 + c.phase * 1.8 + 1.2);
+
+          const stiffness = 62;
+          const damping = 9.5;
+          c.swayVelX += ((targetSwayX - c.swayX) * stiffness - c.swayVelX * damping) * dt;
+          c.swayVelZ += ((targetSwayZ - c.swayZ) * stiffness - c.swayVelZ * damping) * dt;
+          c.swayX = Math.max(-0.95, Math.min(0.95, c.swayX + c.swayVelX * dt));
+          c.swayZ = Math.max(-0.95, Math.min(0.95, c.swayZ + c.swayVelZ * dt));
+
+          // Lower-flame belly leans less than the tip for a natural curved teardrop shape
+          c.midSwayX += (c.swayX * 0.36 - c.midSwayX) * Math.min(1, dt * 14);
+          c.midSwayZ += (c.swayZ * 0.36 - c.midSwayZ) * Math.min(1, dt * 14);
 
           totalHeat += c.intensity * c.flicker;
 
           // Emit rising thermal particles from lit candles
-          if (c.intensity > 0.25 && Math.random() < dt * (state.showAirflow ? 9.5 : 3.2) * c.intensity) {
+          if (c.intensity > 0.25 && Math.random() < dt * (state.showAirflow ? 10.5 : 3.4) * c.intensity) {
             spawnHeatParticle(c);
           }
 
@@ -914,11 +976,10 @@
         const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
         const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
 
-        // Strong draft slightly disrupts smooth rising plumes reaching the fan
-        const plumeAlignment = 1 - state.draft * 0.34;
+        // Stronger wind gusts slightly shift rising plumes away from optimal blade alignment
+        const plumeAlignment = Math.max(0.45, 1 - windSpeed * 0.42);
         const turbulence =
-          (Math.sin(t * 1.7) * 0.14 + Math.cos(t * 3.3) * 0.09) *
-          (0.18 + state.draft * 1.85);
+          softNoise(t * 1.45) * 0.16 * (0.14 + windSpeed * 2.1);
 
         const inertia = 2.65;
         const torqueDrive = totalHeat * 0.56 * pitchFactor * plumeAlignment;
@@ -939,7 +1000,7 @@
 
         state.angle += state.omega * dt;
 
-        // Update thermal particles
+        // Update thermal particles riding the fluctuating wind field
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const p = state.particles[i];
           p.life += dt;
@@ -947,19 +1008,19 @@
             state.particles.splice(i, 1);
             continue;
           }
-          // Swirl gently when passing through the spinning turbine blades
+          const heightFactor = Math.min(1.4, (p.y - 0.6) * 0.36);
           const nearFan = Math.exp(-Math.pow((p.y - FAN_Y) / 0.5, 2));
           const swirlFactor = state.omega * nearFan * 0.42;
           const r = Math.hypot(p.x, p.z) || 0.001;
           const tangX = -p.z / r;
           const tangZ = p.x / r;
 
-          p.x += (p.vx + tangX * swirlFactor + draftMag * 0.32 + Math.sin(t * 2.8 + p.phase) * 0.08) * dt;
+          p.x += (p.vx + tangX * swirlFactor + state.wind.x * (0.45 + heightFactor) + Math.sin(t * 2.6 + p.phase) * 0.08) * dt;
           p.y += p.vy * dt;
-          p.z += (p.vz + tangZ * swirlFactor + Math.cos(t * 2.4 + p.phase) * 0.06) * dt;
+          p.z += (p.vz + tangZ * swirlFactor + state.wind.z * (0.45 + heightFactor) + Math.cos(t * 2.3 + p.phase) * 0.07) * dt;
         }
 
-        // Update smoke particles
+        // Update smoke particles riding the fluctuating wind field
         for (let i = state.smoke.length - 1; i >= 0; i--) {
           const s = state.smoke[i];
           s.life += dt;
@@ -967,9 +1028,9 @@
             state.smoke.splice(i, 1);
             continue;
           }
-          s.x += (s.vx + draftMag * 0.42 + Math.sin(t * 3.1 + s.phase) * 0.14) * dt;
+          s.x += (s.vx + state.wind.x * 0.85 + Math.sin(t * 3.1 + s.phase) * 0.14) * dt;
           s.y += s.vy * dt;
-          s.z += (s.vz + Math.cos(t * 2.6 + s.phase) * 0.08) * dt;
+          s.z += (s.vz + state.wind.z * 0.85 + Math.cos(t * 2.6 + s.phase) * 0.1) * dt;
           s.size += dt * 0.065;
         }
 
@@ -1305,6 +1366,151 @@
       }
 
       /**
+       * Draws a carved 3D wooden reindeer oriented tangentially along the rotating tier.
+       * All body parts, legs, ears, and branched antlers are projected in 3D and depth-sorted
+       * so it turns smoothly through profile, 3/4, front, and rear views with zero snapping.
+       */
+      function drawReindeer3D(tierY, worldAngle, radius, propScale, light, warmth) {
+        const cx = Math.cos(worldAngle) * radius;
+        const cz = Math.sin(worldAngle) * radius;
+
+        // Orthonormal local frame tangent to the tier circle:
+        // fwd = direction of positive angle rotation (walking around the pyramid)
+        // out = radial outward direction (reindeer's left/right side)
+        const fwdX = -Math.sin(worldAngle);
+        const fwdZ = Math.cos(worldAngle);
+        const outX = Math.cos(worldAngle);
+        const outZ = Math.sin(worldAngle);
+
+        const toWorld = (fwd, up, side) => {
+          const f = fwd * propScale;
+          const u = up * propScale;
+          const r = side * propScale;
+          return project(
+            cx + fwdX * f + outX * r,
+            tierY + u,
+            cz + fwdZ * f + outZ * r
+          );
+        };
+
+        const woodBody = shadeColor(PALETTE.walnutLight, light * 1.06, warmth * 0.55);
+        const woodShade = shadeColor(PALETTE.walnutDark, light * 0.96, warmth * 0.36);
+        const woodHighlight = shadeColor(PALETTE.birchMid, light * 1.04, warmth * 0.58);
+        const antlerCol = shadeColor(PALETTE.gold, light * 1.12, warmth * 0.52);
+        const collarCol = shadeColor(PALETTE.crimson, light * 1.04, warmth * 0.48);
+        const noseCol = shadeColor(PALETTE.walnutDark, light * 0.72, warmth * 0.18);
+
+        const drawSeg = (a, b, rWorld, color) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1.2, rWorld * propScale * ((a.scale + b.scale) * 0.5));
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        };
+
+        const drawBall = (p, rWorld, color) => {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(1.1, rWorld * propScale * p.scale), 0, Math.PI * 2);
+          ctx.fill();
+        };
+
+        // Collect all 3D primitives with their average camera depth for clean sorting
+        const parts = [];
+        const addSeg = (p1, p2, r, col, bias = 0) => {
+          parts.push({
+            depth: (p1.depth + p2.depth) * 0.5 + bias,
+            draw: () => drawSeg(p1, p2, r, col),
+          });
+        };
+        const addBall = (p, r, col, bias = 0) => {
+          parts.push({
+            depth: p.depth + bias,
+            draw: () => drawBall(p, r, col),
+          });
+        };
+
+        // Four carved legs in a gentle prancing/trotting stance (two left, two right)
+        const legDefs = [
+          // [hipFwd, hipUp, hipSide, kneeFwd, kneeUp, hoofFwd, hoofUp, sideSign]
+          [-0.105, 0.16, -0.036, -0.125, 0.082, -0.135, 0.008, -1], // back right
+          [-0.092, 0.16,  0.036, -0.082, 0.082, -0.072, 0.008,  1], // back left
+          [ 0.088, 0.165, -0.035, 0.115, 0.092,  0.125, 0.014, -1], // front right
+          [ 0.095, 0.165,  0.035, 0.078, 0.082,  0.068, 0.008,  1], // front left
+        ];
+        for (const [hf, hu, hs, kf, ku, ff, fu] of legDefs) {
+          const hip = toWorld(hf, hu, hs);
+          const knee = toWorld(kf, ku, hs * 0.96);
+          const hoof = toWorld(ff, fu, hs * 0.92);
+          const legCol = hs > 0 ? woodBody : woodShade;
+          addSeg(hip, knee, 0.024, legCol);
+          addSeg(knee, hoof, 0.019, legCol);
+          addBall(hoof, 0.013, noseCol, -0.005);
+        }
+
+        // Sculpted wooden torso (overlapping spheres along the spine so it foreshortens smoothly)
+        const rump = toWorld(-0.108, 0.184, 0);
+        const midBack = toWorld(-0.005, 0.180, 0);
+        const chest = toWorld(0.092, 0.192, 0);
+        addBall(rump, 0.056, woodShade, 0.004);
+        addBall(midBack, 0.054, woodBody, 0.002);
+        addBall(chest, 0.058, woodHighlight, 0.0);
+
+        // Short fluffy pale tail at the rear
+        const tailBase = toWorld(-0.155, 0.205, 0);
+        const tailTip = toWorld(-0.185, 0.228, 0);
+        addSeg(tailBase, tailTip, 0.026, shadeColor(PALETTE.birchLight, light * 1.05, warmth * 0.42));
+
+        // Neck & painted crimson collar ribbon
+        const neckBase = toWorld(0.102, 0.205, 0);
+        const neckTop = toWorld(0.142, 0.305, 0);
+        addSeg(neckBase, neckTop, 0.052, woodBody);
+
+        const collarA = toWorld(0.114, 0.236, -0.036);
+        const collarB = toWorld(0.128, 0.242, 0.0);
+        const collarC = toWorld(0.114, 0.236, 0.036);
+        addSeg(collarA, collarB, 0.018, collarCol, -0.012);
+        addSeg(collarB, collarC, 0.018, collarCol, -0.012);
+
+        // Sculpted head & forward-pointing snout
+        const head = toWorld(0.152, 0.318, 0);
+        const snout = toWorld(0.214, 0.304, 0);
+        const nose = toWorld(0.228, 0.305, 0);
+        addBall(head, 0.044, woodHighlight, -0.004);
+        addSeg(head, snout, 0.032, woodBody, -0.005);
+        addBall(nose, 0.015, noseCol, -0.012);
+
+        // Pair of ears & branched 3D golden antlers fanning outward left & right
+        for (const side of [-1, 1]) {
+          // Ear
+          const earBase = toWorld(0.132, 0.336, side * 0.022);
+          const earTip = toWorld(0.110, 0.372, side * 0.046);
+          addSeg(earBase, earTip, 0.015, woodShade, -0.006);
+
+          // Main antler beam (sweeps up, back, and outward)
+          const antBase = toWorld(0.145, 0.348, side * 0.018);
+          const antMid = toWorld(0.135, 0.402, side * 0.056);
+          const antTip = toWorld(0.112, 0.448, side * 0.082);
+          const browTip = toWorld(0.172, 0.414, side * 0.068);
+          const rearTine = toWorld(0.098, 0.422, side * 0.062);
+
+          addSeg(antBase, antMid, 0.013, antlerCol, -0.008);
+          addSeg(antMid, antTip, 0.010, antlerCol, -0.008);
+          addSeg(antMid, browTip, 0.009, antlerCol, -0.008);
+          addSeg(antMid, rearTine, 0.008, antlerCol, -0.008);
+        }
+
+        // Render farthest parts first so perspective self-occlusion is natural
+        parts.sort((a, b) => b.depth - a.depth);
+        for (const part of parts) {
+          part.draw();
+        }
+      }
+
+      /**
        * Draws a single carved wooden figure (pine, house, reindeer, snowman, or golden star)
        * along with its soft moving contact shadow cast away from the nearest lit candle.
        */
@@ -1406,46 +1612,7 @@
           ctx.fillRect(p.x - s * 0.052, p.y - s * 0.34, s * 0.104, s * 0.018);
           ctx.fillRect(p.x - s * 0.032, p.y - s * 0.39, s * 0.064, s * 0.052);
         } else if (prop.type === "reindeer") {
-          // Flip horizontal silhouette slightly based on tangential heading
-          const dir = Math.cos(worldAngle) >= 0 ? 1 : -1;
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.scale(dir, 1);
-
-          const wood = shadeColor(PALETTE.walnutLight, light * 1.06, warmth * 0.55);
-          const accent = shadeColor(PALETTE.gold, light * 1.1, warmth * 0.5);
-          ctx.fillStyle = wood;
-          // Legs
-          ctx.fillRect(-s * 0.095, -s * 0.16, s * 0.024, s * 0.16);
-          ctx.fillRect(-s * 0.035, -s * 0.14, s * 0.022, s * 0.14);
-          ctx.fillRect(s * 0.038, -s * 0.15, s * 0.022, s * 0.15);
-          ctx.fillRect(s * 0.082, -s * 0.16, s * 0.024, s * 0.16);
-          // Body
-          ctx.beginPath();
-          ctx.ellipse(0, -s * 0.175, s * 0.12, s * 0.058, -0.05, 0, Math.PI * 2);
-          ctx.fill();
-          // Neck & head
-          ctx.beginPath();
-          ctx.moveTo(s * 0.065, -s * 0.2);
-          ctx.lineTo(s * 0.135, -s * 0.33);
-          ctx.lineTo(s * 0.17, -s * 0.31);
-          ctx.lineTo(s * 0.11, -s * 0.17);
-          ctx.closePath();
-          ctx.fill();
-          ctx.beginPath();
-          ctx.ellipse(s * 0.165, -s * 0.325, s * 0.055, s * 0.03, 0.15, 0, Math.PI * 2);
-          ctx.fill();
-          // Delicate antlers
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = Math.max(1.2, s * 0.014);
-          ctx.beginPath();
-          ctx.moveTo(s * 0.145, -s * 0.35);
-          ctx.lineTo(s * 0.115, -s * 0.43);
-          ctx.moveTo(s * 0.13, -s * 0.39);
-          ctx.lineTo(s * 0.165, -s * 0.425);
-          ctx.stroke();
-
-          ctx.restore();
+          drawReindeer3D(tierY, worldAngle, prop.r, prop.scale, light, warmth);
         } else if (prop.type === "star") {
           // Brass stem
           ctx.strokeStyle = shadeColor(PALETTE.gold, light, warmth * 0.4);
@@ -1756,76 +1923,115 @@
           ctx.restore();
         }
 
-        // Layered flickering organic flame
+        // Layered flickering organic flame with spring-lagged tip & wind bend
         if (c.intensity > 0.02) {
           const inten = c.intensity;
           const fl = c.flicker;
-          const flameH = scale * (0.28 + 0.05 * fl) * (0.35 + 0.65 * inten);
-          const flameW = scale * 0.072 * (0.5 + 0.5 * inten);
-          const tipOffset = c.swayX * scale * 0.14;
+          const stretch = c.stretch || 1;
+          const lean = Math.min(1, Math.hypot(c.swayX, c.swayZ));
+
+          const flameH = scale * (0.29 + 0.055 * fl) * stretch * (0.35 + 0.65 * inten);
+          const flameW = scale * (0.072 - lean * 0.008) * (0.5 + 0.5 * inten);
+          const midOffset = c.midSwayX * scale * 0.13;
+          const tipOffset = c.swayX * scale * 0.19;
+          const tipDrop = lean * lean * scale * 0.032; // Tall flame tips arc slightly downward when blown sideways
 
           ctx.save();
           ctx.globalCompositeOperation = "screen";
 
-          // 1. Wide soft ambient radial glow
-          const glowR = scale * (1.28 + 0.25 * fl) * inten;
+          // 1. Wide soft ambient radial glow (subtly dances with the flame tip)
+          const glowR = scale * (1.28 + 0.28 * fl) * inten;
           const glow = ctx.createRadialGradient(
-            wickTipX + tipOffset * 0.3,
-            wickTipY - flameH * 0.45,
+            wickTipX + tipOffset * 0.4,
+            wickTipY - flameH * 0.46 + tipDrop * 0.4,
             0,
-            wickTipX,
-            wickTipY - flameH * 0.45,
+            wickTipX + midOffset * 0.3,
+            wickTipY - flameH * 0.42,
             glowR
           );
-          glow.addColorStop(0, `rgba(255, 198, 102, ${0.34 * inten})`);
+          glow.addColorStop(0, `rgba(255, 200, 106, ${(0.32 + 0.06 * fl) * inten})`);
           glow.addColorStop(0.28, `rgba(255, 144, 48, ${0.15 * inten})`);
           glow.addColorStop(0.65, `rgba(218, 86, 22, ${0.045 * inten})`);
           glow.addColorStop(1, "rgba(0, 0, 0, 0)");
           ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.arc(wickTipX, wickTipY - flameH * 0.45, glowR, 0, Math.PI * 2);
+          ctx.arc(wickTipX + midOffset * 0.3, wickTipY - flameH * 0.42, glowR, 0, Math.PI * 2);
           ctx.fill();
 
-          // 2. Outer teardrop amber flame body
+          // 2. Delicate outer heat-lick tongue that stretches softly during gusts
+          const lickH = flameH * (1.16 + 0.08 * Math.sin(state.time * 16 + c.phase * 2.4));
+          const lickTipX = wickTipX + tipOffset * 1.18;
+          const lickTipY = wickTipY - lickH + tipDrop * 1.25;
+          ctx.beginPath();
+          ctx.moveTo(wickTipX, wickTipY + 1);
+          ctx.bezierCurveTo(
+            wickTipX - flameW * 1.28 + midOffset * 0.3,
+            wickTipY - flameH * 0.32,
+            wickTipX - flameW * 0.52 + midOffset * 0.9,
+            wickTipY - flameH * 0.84,
+            lickTipX,
+            lickTipY
+          );
+          ctx.bezierCurveTo(
+            wickTipX + flameW * 0.52 + midOffset * 0.9,
+            wickTipY - flameH * 0.84,
+            wickTipX + flameW * 1.28 + midOffset * 0.3,
+            wickTipY - flameH * 0.32,
+            wickTipX,
+            wickTipY + 1
+          );
+          const lickGrad = ctx.createLinearGradient(wickTipX, wickTipY, lickTipX, lickTipY);
+          lickGrad.addColorStop(0, `rgba(255, 92, 16, ${0.32 * inten})`);
+          lickGrad.addColorStop(0.6, `rgba(255, 138, 28, ${0.28 * inten})`);
+          lickGrad.addColorStop(1, "rgba(255, 100, 18, 0)");
+          ctx.fillStyle = lickGrad;
+          ctx.fill();
+
+          // 3. Main curved teardrop amber flame body
+          const tipX = wickTipX + tipOffset;
+          const tipY = wickTipY - flameH + tipDrop;
           ctx.beginPath();
           ctx.moveTo(wickTipX, wickTipY + 2);
           ctx.bezierCurveTo(
-            wickTipX - flameW * 1.15,
-            wickTipY - flameH * 0.28,
-            wickTipX - flameW * 0.45 + tipOffset * 0.6,
-            wickTipY - flameH * 0.78,
-            wickTipX + tipOffset,
-            wickTipY - flameH
+            wickTipX - flameW * 1.16 + midOffset * 0.25,
+            wickTipY - flameH * 0.26,
+            wickTipX - flameW * 0.44 + midOffset * 0.85,
+            wickTipY - flameH * 0.76,
+            tipX,
+            tipY
           );
           ctx.bezierCurveTo(
-            wickTipX + flameW * 0.45 + tipOffset * 0.6,
-            wickTipY - flameH * 0.78,
-            wickTipX + flameW * 1.15,
-            wickTipY - flameH * 0.28,
+            wickTipX + flameW * 0.44 + midOffset * 0.85,
+            wickTipY - flameH * 0.76,
+            wickTipX + flameW * 1.16 + midOffset * 0.25,
+            wickTipY - flameH * 0.26,
             wickTipX,
             wickTipY + 2
           );
-          const bodyGrad = ctx.createLinearGradient(wickTipX, wickTipY, wickTipX + tipOffset, wickTipY - flameH);
-          bodyGrad.addColorStop(0, `rgba(255, 118, 22, ${0.9 * inten})`);
-          bodyGrad.addColorStop(0.55, `rgba(255, 194, 72, ${0.95 * inten})`);
-          bodyGrad.addColorStop(1, `rgba(255, 130, 32, ${0.25 * inten})`);
+          const bodyGrad = ctx.createLinearGradient(wickTipX, wickTipY, tipX, tipY);
+          const tipWarmth = Math.min(1, lean * 0.8);
+          bodyGrad.addColorStop(0, `rgba(255, 114, 20, ${0.92 * inten})`);
+          bodyGrad.addColorStop(0.52, `rgba(255, ${Math.round(198 - tipWarmth * 26)}, ${Math.round(78 - tipWarmth * 22)}, ${0.96 * inten})`);
+          bodyGrad.addColorStop(1, `rgba(255, ${Math.round(128 - tipWarmth * 28)}, 24, ${0.28 * inten})`);
           ctx.fillStyle = bodyGrad;
           ctx.fill();
 
-          // 3. Bright incandescent inner core
-          const innerH = flameH * 0.54;
-          const innerW = flameW * 0.52;
+          // 4. Bright incandescent inner core (follows lower-flame bend)
+          const innerH = flameH * (0.52 + 0.04 * fl);
+          const innerW = flameW * 0.5;
+          const coreTipX = wickTipX + midOffset * 0.92;
+          const coreTipY = wickTipY - innerH + tipDrop * 0.35;
           ctx.beginPath();
           ctx.moveTo(wickTipX, wickTipY);
-          ctx.quadraticCurveTo(wickTipX - innerW, wickTipY - innerH * 0.45, wickTipX + tipOffset * 0.35, wickTipY - innerH);
-          ctx.quadraticCurveTo(wickTipX + innerW, wickTipY - innerH * 0.45, wickTipX, wickTipY);
-          ctx.fillStyle = `rgba(255, 248, 214, ${0.96 * inten})`;
+          ctx.quadraticCurveTo(wickTipX - innerW + midOffset * 0.25, wickTipY - innerH * 0.45, coreTipX, coreTipY);
+          ctx.quadraticCurveTo(wickTipX + innerW + midOffset * 0.25, wickTipY - innerH * 0.45, wickTipX, wickTipY);
+          ctx.fillStyle = `rgba(255, 250, 220, ${0.97 * inten})`;
           ctx.fill();
 
-          // 4. Tiny cool blue base cup right above the wick
-          ctx.fillStyle = `rgba(110, 168, 255, ${0.38 * inten})`;
+          // 5. Tiny cool blue combustion cup right above the wick
+          ctx.fillStyle = `rgba(104, 168, 255, ${(0.36 + 0.1 * lean) * inten})`;
           ctx.beginPath();
-          ctx.ellipse(wickTipX, wickTipY - 1, innerW * 0.72, innerW * 0.42, 0, 0, Math.PI * 2);
+          ctx.ellipse(wickTipX + midOffset * 0.08, wickTipY - 1, innerW * 0.74, innerW * 0.42, 0, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.restore();
@@ -1850,19 +2056,23 @@
           const endY = FAN_Y + 0.55;
           const steps = 18;
 
-          // Two wispy parallel streams per candle
+          // Two wispy parallel streams per candle shaped by the live wind vector
           for (let stream = 0; stream < 2; stream++) {
             const offsetPhase = c.phase + stream * 2.1;
             ctx.beginPath();
             for (let s = 0; s <= steps; s++) {
               const u = s / steps;
               const y = startY + (endY - startY) * u;
-              const wave = Math.sin(u * 5.2 - t * 2.6 + offsetPhase) * (0.04 + u * 0.14);
-              const draftShift = state.draft * u * u * 0.55;
+              // Traveling wave lags upward along the plume height as wind gusts pass
+              const gustWaveX = Math.sin(u * 4.8 - t * 2.9 + offsetPhase) * (0.04 + u * (0.14 + state.wind.speed * 0.25));
+              const gustWaveZ = Math.cos(u * 4.2 - t * 2.4 + offsetPhase) * (0.03 + u * (0.09 + state.wind.speed * 0.16));
+              const windBend = u * (0.35 + u * 1.15);
+              const shiftX = c.swayX * 0.12 * (1 - u) + state.wind.x * windBend;
+              const shiftZ = c.swayZ * 0.12 * (1 - u) + state.wind.z * windBend;
               // Slight inward pull toward the turbine blades at the top
               const pull = 1 - u * 0.16;
-              const x = c.x * pull + wave + draftShift;
-              const z = c.z * pull + Math.cos(u * 4.5 - t * 2.1 + offsetPhase) * (0.03 + u * 0.08);
+              const x = c.x * pull + gustWaveX + shiftX;
+              const z = c.z * pull + gustWaveZ + shiftZ;
               const p = project(x, y, z);
               if (s === 0) ctx.moveTo(p.x, p.y);
               else ctx.lineTo(p.x, p.y);
