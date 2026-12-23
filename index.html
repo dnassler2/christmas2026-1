@@ -486,9 +486,9 @@
     <div class="control-group">
       <div class="control-label">
         <label for="elevSlider">Camera Elevation</label>
-        <span id="elevVal" class="val">+12°</span>
+        <span id="elevVal" class="val">+3°</span>
       </div>
-      <input id="elevSlider" type="range" min="-15" max="45" step="1" value="12" />
+      <input id="elevSlider" type="range" min="-15" max="45" step="1" value="3" />
       <div class="pitch-scale">
         <span>−15° Low</span>
         <span>0° Eye</span>
@@ -539,7 +539,7 @@
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       // Camera & projection parameters (supports zoom, 360° orbit, and periodic auto tour)
-      const BASE_CAM_Y = 4.15;
+      const BASE_CAM_Y = 2.58;
       const BASE_CAM_Z = 9.8;
       const BASE_LOOK_Y = 2.08;
 
@@ -556,8 +556,8 @@
         yawCos: 1,
         zoom: 1.0,
         targetZoom: 1.0,
-        elevDeg: 12,
-        targetElevDeg: 12,
+        elevDeg: 3,
+        targetElevDeg: 3,
         fovScale: 1,
         baseFovScale: 1,
         cx: 0,
@@ -659,7 +659,7 @@
             lookY: () => randRange(0.85, 1.18),
             elevDeg: () => randRange(-6, 32),
             yawAbs: () => randRange(0.22, 1.12),
-            hold: () => randRange(8.5, 12.0),
+            hold: () => randRange(13.0, 17.5),
           },
           {
             kind: "reindeer",
@@ -667,7 +667,7 @@
             lookY: () => randRange(1.55, 1.88),
             elevDeg: () => randRange(-4, 36),
             yawAbs: () => randRange(0.26, 1.35),
-            hold: () => randRange(8.5, 12.0),
+            hold: () => randRange(13.0, 17.5),
           },
           {
             kind: "stars",
@@ -675,7 +675,7 @@
             lookY: () => randRange(2.42, 2.74),
             elevDeg: () => randRange(-8, 38),
             yawAbs: () => randRange(0.24, 1.25),
-            hold: () => randRange(8.0, 11.5),
+            hold: () => randRange(12.5, 17.0),
           },
           {
             kind: "turbine",
@@ -683,7 +683,7 @@
             lookY: () => randRange(3.12, 3.45),
             elevDeg: () => randRange(-10, 40),
             yawAbs: () => randRange(0.2, 1.15),
-            hold: () => randRange(8.0, 11.5),
+            hold: () => randRange(12.5, 17.0),
           },
           {
             kind: "overview",
@@ -691,7 +691,7 @@
             lookY: () => randRange(1.96, 2.2),
             elevDeg: () => randRange(18, 42),
             yawAbs: () => randRange(0.32, 0.95),
-            hold: () => randRange(8.2, 11.5),
+            hold: () => randRange(13.0, 17.0),
           },
         ];
 
@@ -727,7 +727,7 @@
           lookY: BASE_LOOK_Y,
           elevDeg: randRange(4, 24),
           yaw: 0,
-          hold: randRange(12, 18),
+          hold: randRange(16, 22),
         });
         return batch;
       }
@@ -748,7 +748,7 @@
               kind: "home",
               zoom: 1.0,
               lookY: BASE_LOOK_Y,
-              elevDeg: 12,
+              elevDeg: 3,
               yaw: 0,
               hold: randRange(11, 16),
             };
@@ -770,11 +770,11 @@
           camera.targetElevDeg = camera.tourCurrent.elevDeg;
         }
 
-        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 0.62));
+        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 0.28));
         camera.zoom += (camera.targetZoom - camera.zoom) * lerp;
         camera.lookY += (camera.targetLookY - camera.lookY) * lerp;
         camera.elevDeg += (camera.targetElevDeg - camera.elevDeg) * lerp;
-        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 0.65));
+        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 0.30));
 
         updateCameraBasis();
       }
@@ -803,7 +803,9 @@
       }
 
       function hexToAngle(i, count = 6) {
-        return (i / count) * Math.PI * 2 + Math.PI / 6;
+        // Align a flat side of the hexagon toward the front camera (0°, 60°, 120°, ...)
+        // so no center pillar or column top collar blocks the central axle view.
+        return (i / count) * Math.PI * 2;
       }
 
       /* =====================================================================
@@ -1969,23 +1971,35 @@
       /**
        * Draws the upper decorative scalloped crown gallery ring supported by the 6 pillars.
        */
-      function drawCrownRing() {
+      function drawCrownFinialBeads(side = "all") {
         const y = 3.24;
-        const r = PILLAR_RING_R * 0.9;
-        drawDisc(y + 0.06, r, 0.075, PALETTE.walnutLight, PALETTE.walnutDark, true);
-
-        // Little gold finial beads on top of each pillar corner
+        const beads = [];
         for (let i = 0; i < NUM_CANDLES; i++) {
           const theta = hexToAngle(i, NUM_CANDLES);
           const fx = Math.cos(theta) * (PILLAR_RING_R * 0.88);
           const fz = Math.sin(theta) * (PILLAR_RING_R * 0.88);
-          const fp = project(fx, y + 0.11, fz);
-          const warmth = sampleCandleWarmth(fx, y, fz);
+          const cz = toCamXZ(fx, fz).z;
+          if (side === "back" && cz >= 0) continue;
+          if (side === "front" && cz < 0) continue;
+          beads.push({ fx, fz, cz });
+        }
+        beads.sort((a, b) => a.cz - b.cz);
+
+        for (const b of beads) {
+          const fp = project(b.fx, y + 0.11, b.fz);
+          const warmth = sampleCandleWarmth(b.fx, y, b.fz);
           ctx.fillStyle = shadeColor(PALETTE.gold, 0.52 + state.ambientWarmth * 0.45, warmth * 0.5);
           ctx.beginPath();
           ctx.arc(fp.x, fp.y, Math.max(2.5, fp.scale * 0.042), 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+
+      function drawCrownDisc() {
+        const y = 3.24;
+        const yTop = y + 0.06;
+        const r = PILLAR_RING_R * 0.9;
+        drawDisc(yTop, r, 0.075, PALETTE.walnutLight, PALETTE.walnutDark, true);
       }
 
       /**
@@ -2112,7 +2126,8 @@
         const hubW = Math.max(8, hubBase.scale * hubRadius);
 
         // Camera-space front & back points along world yaw-aligned Z axis
-        const fX = -camera.yawSin * hubRadius;
+        // (inverse of project()'s yaw rotation so oz = +hubRadius at all 360° angles)
+        const fX = camera.yawSin * hubRadius;
         const fZ = camera.yawCos * hubRadius;
         const botFront = project(fX, hubBotY, fZ);
         const botBack = project(-fX, hubBotY, -fZ);
@@ -2173,29 +2188,35 @@
         }
         ctx.fillRect(hubBase.x - hubW, hubTop.y, hubW * 2, hubBase.y - hubTop.y);
 
-        // 4. Visible bottom cap (only grows smoothly from 0 px once camera dips below hubBotY)
-        if (showBotCap && hubBotRy > 0.2) {
-          ctx.beginPath();
-          ctx.ellipse(hubBase.x, hubBase.y, hubW, hubBotRy, 0, 0, Math.PI * 2);
-          ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.44 + state.ambientWarmth * 0.36, hubWarmth * 0.52);
-          ctx.fill();
+        // 4. Visible bottom cap + upper axle connection
+        // Never gate drawSpindleSegment on hubBotRy > 0.2 so the axle never vanishes at eye level.
+        if (showBotCap) {
+          if (hubBotRy > 0.2) {
+            ctx.beginPath();
+            ctx.ellipse(hubBase.x, hubBase.y, hubW, hubBotRy, 0, 0, Math.PI * 2);
+            ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.44 + state.ambientWarmth * 0.36, hubWarmth * 0.52);
+            ctx.fill();
 
-          // Brass axle socket collar right where the main spindle enters the hub
-          ctx.fillStyle = shadeColor(PALETTE.gold, 0.56 + state.ambientWarmth * 0.4, hubWarmth * 0.55);
-          ctx.beginPath();
-          ctx.ellipse(hubBase.x, hubBase.y, hubW * 0.36, Math.max(0.8, hubBotRy * 0.38), 0, 0, Math.PI * 2);
-          ctx.fill();
+            // Brass axle socket collar right where the main spindle enters the hub
+            ctx.fillStyle = shadeColor(PALETTE.gold, 0.56 + state.ambientWarmth * 0.4, hubWarmth * 0.55);
+            ctx.beginPath();
+            ctx.ellipse(hubBase.x, hubBase.y, hubW * 0.36, Math.max(0.8, hubBotRy * 0.38), 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
 
           // Draw the upper axle visibly seated into the bottom brass collar
           drawSpindleSegment(crownTopY, hubBotY);
         }
 
-        // 5. Visible top cap (only grows smoothly from 0 px once camera rises above hubTopY)
-        if (showTopCap && hubTopRy > 0.2) {
-          ctx.beginPath();
-          ctx.ellipse(hubTop.x, hubTop.y, hubW, hubTopRy, 0, 0, Math.PI * 2);
-          ctx.fillStyle = shadeColor(PALETTE.birchMid, 0.52 + state.ambientWarmth * 0.34, hubWarmth * 0.46);
-          ctx.fill();
+        // 5. Visible top cap + finial spire cone
+        // Never gate drawFinial on hubTopRy > 0.2 so the cone never vanishes at eye level.
+        if (showTopCap) {
+          if (hubTopRy > 0.2) {
+            ctx.beginPath();
+            ctx.ellipse(hubTop.x, hubTop.y, hubW, hubTopRy, 0, 0, Math.PI * 2);
+            ctx.fillStyle = shadeColor(PALETTE.birchMid, 0.52 + state.ambientWarmth * 0.34, hubWarmth * 0.46);
+            ctx.fill();
+          }
           drawFinial();
         }
 
@@ -2578,20 +2599,20 @@
         const backCandles = candleOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.c);
         const frontCandles = candleOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.c);
 
-        // 1. Hexagonal carved walnut & birch base plinth
-        drawPolygonPrism(0.0, 0.16, BASE_RADIUS, 6, Math.PI / 6, PALETTE.walnutLight, PALETTE.walnutDark, PALETTE.crimson);
-        drawPolygonPrism(0.16, 0.25, BASE_RADIUS * 0.86, 6, Math.PI / 6, PALETTE.birchMid, PALETTE.walnutLight, PALETTE.gold);
+        // 1. Hexagonal carved walnut & birch base plinth (aligned with flat front face)
+        drawPolygonPrism(0.0, 0.16, BASE_RADIUS, 6, 0, PALETTE.walnutLight, PALETTE.walnutDark, PALETTE.crimson);
+        drawPolygonPrism(0.16, 0.25, BASE_RADIUS * 0.86, 6, 0, PALETTE.birchMid, PALETTE.walnutLight, PALETTE.gold);
 
         // 2. Back outer pillars & back candles
         for (const p of backPillars) drawPillar(p.theta);
         for (const c of backCandles) drawCandle(c);
 
-        // 3. Lower spindle + 3 rotating tiers (each with back/front sorted figures)
-        // Properly order disc vs. objects depending on whether camera looks down or up at the tier.
+        // 3. Lower spindle + 3 rotating tiers + crown ring + turbine fan wheel
+        // Helper renders a single tier with correct disc/prop/axle order above or below.
         const CROWN_Y_BOT = 3.225;
         const CROWN_Y_TOP = 3.30;
-        drawSpindleSegment(0.24, TIERS[0].y);
-        for (let tIdx = 0; tIdx < TIERS.length; tIdx++) {
+
+        const drawTierLevel = (tIdx) => {
           const tier = TIERS[tIdx];
           const viewingTierFromBelow = camera.posY < tier.y;
           const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : CROWN_Y_BOT;
@@ -2617,18 +2638,29 @@
             drawSpindleSegment(tier.y, nextY);
             for (const item of frontProps) drawTierProp(item.prop, tier.y);
           }
-        }
+        };
 
-        // 4. Upper scalloped crown ring, split axle, & turbine fan wheel
-        // drawTurbineFan() now renders the crown->hub axle segment in exact order
-        // relative to the hub bottom cap and brass socket collar.
+        drawSpindleSegment(0.24, TIERS[0].y);
+        drawTierLevel(0);
+        drawTierLevel(1);
+
+        // Order top tier (TIERS[2]), crown roof, and turbine fan strictly by vertical depth
+        // so the top-level axle is always behind front props, meets the crown underside cleanly,
+        // and is occluded by the top-tier disc whenever the camera is below y = 2.48.
         if (camera.posY < CROWN_Y_TOP) {
+          // Back beads behind turbine/axle, front beads in front of turbine/axle,
+          // then crown disc occluding hidden underside elements from below.
+          drawCrownFinialBeads("back");
           drawTurbineFan();
-          drawCrownRing();
-          drawSpindleSegment(TIERS[TIERS.length - 1].y, CROWN_Y_BOT);
+          drawCrownFinialBeads("front");
+          drawCrownDisc();
+          drawTierLevel(2);
         } else {
-          drawCrownRing();
+          drawTierLevel(2);
+          drawCrownDisc();
+          drawCrownFinialBeads("back");
           drawTurbineFan();
+          drawCrownFinialBeads("front");
         }
 
         // 5. Front outer pillars & front candles
@@ -2777,7 +2809,7 @@
         camera.targetZoom = 1.0;
         camera.targetYaw = 0;
         camera.targetLookY = BASE_LOOK_Y;
-        camera.targetElevDeg = 12;
+        camera.targetElevDeg = 3;
         camera.tourTime = 0;
         camera.tourQueue = [];
         camera.tourCurrent = null;
@@ -2785,8 +2817,8 @@
         camera.userHoldTimer = camera.autoTour ? 6 : 0;
         zoomSlider.value = "100";
         zoomVal.textContent = "1.0×";
-        elevSlider.value = "12";
-        elevVal.textContent = "+12°";
+        elevSlider.value = "3";
+        elevVal.textContent = "+3°";
       });
 
       soundToggle.addEventListener("change", () => {
