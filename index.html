@@ -468,6 +468,34 @@
     </div>
 
     <div class="toggle-row">
+      <label for="particlesToggle">Heat &amp; Ember Particles</label>
+      <label class="switch">
+        <input id="particlesToggle" type="checkbox" />
+        <span class="slider-pill"></span>
+      </label>
+    </div>
+
+    <div class="control-group" style="margin-top: 8px;">
+      <div class="control-label">
+        <label for="zoomSlider">Camera Zoom</label>
+        <span id="zoomVal" class="val">1.0×</span>
+      </div>
+      <input id="zoomSlider" type="range" min="75" max="240" step="1" value="100" />
+    </div>
+
+    <div class="toggle-row">
+      <label for="autoTourToggle">Auto Zoom &amp; Walk-Around</label>
+      <label class="switch">
+        <input id="autoTourToggle" type="checkbox" checked />
+        <span class="slider-pill"></span>
+      </label>
+    </div>
+
+    <div class="btn-row" style="margin-top: 6px; margin-bottom: 10px;">
+      <button id="resetViewBtn" class="ctrl-btn" style="grid-column: span 2;">Reset Camera View</button>
+    </div>
+
+    <div class="toggle-row">
       <label for="soundToggle">Wooden Creak &amp; Crackle</label>
       <label class="switch">
         <input id="soundToggle" type="checkbox" />
@@ -497,17 +525,50 @@
       let viewH = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      // Camera & projection parameters (recomputed on resize)
+      // Camera & projection parameters (supports zoom, 360° orbit, and periodic auto tour)
+      const BASE_CAM_Y = 2.58;
+      const BASE_CAM_Z = 9.8;
+      const BASE_LOOK_Y = 2.08;
+
       const camera = {
-        posY: 2.58,
-        posZ: 9.8,
-        lookY: 2.08,
+        baseDist: BASE_CAM_Z,
+        posY: BASE_CAM_Y,
+        posZ: BASE_CAM_Z,
+        lookY: BASE_LOOK_Y,
+        targetLookY: BASE_LOOK_Y,
+        yaw: 0,
+        targetYaw: 0,
+        yawSin: 0,
+        yawCos: 1,
+        zoom: 1.0,
+        targetZoom: 1.0,
         fovScale: 1,
+        baseFovScale: 1,
         cx: 0,
         cy: 0,
         pitchSin: 0,
         pitchCos: 1,
+        autoTour: true,
+        tourTime: 0,
+        userHoldTimer: 0,
+        dragging: false,
+        dragMoved: false,
+        lastX: 0,
+        lastY: 0,
       };
+
+      function updateCameraBasis() {
+        const effZ = Math.max(3.6, camera.baseDist / camera.zoom);
+        camera.posZ = effZ;
+        // Gently lower eye offset when zoomed closely onto lower tiers so framing stays natural
+        const dy = Math.max(0.28, (BASE_CAM_Y - BASE_LOOK_Y) / Math.pow(camera.zoom, 0.35));
+        camera.posY = camera.lookY + dy;
+        const dist = Math.hypot(dy, camera.posZ);
+        camera.pitchSin = dy / dist;
+        camera.pitchCos = camera.posZ / dist;
+        camera.yawSin = Math.sin(camera.yaw);
+        camera.yawCos = Math.cos(camera.yaw);
+      }
 
       function resize() {
         viewW = window.innerWidth;
@@ -517,28 +578,39 @@
         canvas.height = Math.round(viewH * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        // Pyramid spans roughly y = -0.05 to y = 4.55 (height ~4.6 units).
-        // Scale so it fills ~84% of viewport height comfortably with glow room.
-        const dy = camera.posY - camera.lookY;
-        const dist = Math.hypot(dy, camera.posZ);
-        camera.pitchSin = dy / dist;
-        camera.pitchCos = camera.posZ / dist;
-
+        const baseDy = BASE_CAM_Y - BASE_LOOK_Y;
+        const baseDist = Math.hypot(baseDy, BASE_CAM_Z);
         const targetPixelHeight = Math.min(viewH * 0.84, viewW * 1.15);
-        camera.fovScale = (targetPixelHeight / 4.7) * dist;
+        camera.baseFovScale = (targetPixelHeight / 4.7) * baseDist;
+        camera.fovScale = camera.baseFovScale;
         camera.cx = viewW * 0.5;
         camera.cy = viewH * 0.52;
+        updateCameraBasis();
       }
 
       window.addEventListener("resize", resize);
       resize();
 
       /**
+       * Transforms a world (x, z) point into camera-relative (rx, rz) using orbit yaw.
+       */
+      function toCamXZ(x, z) {
+        return {
+          x: x * camera.yawCos - z * camera.yawSin,
+          z: x * camera.yawSin + z * camera.yawCos,
+        };
+      }
+
+      /**
        * Projects a 3D world point (x right, y up, z toward viewer) into 2D screen space.
        */
       function project(x, y, z) {
+        // Orbit world horizontally around the pyramid center axis (0, y, 0)
+        const ox = x * camera.yawCos - z * camera.yawSin;
+        const oz = x * camera.yawSin + z * camera.yawCos;
+
         const wy = y - camera.lookY;
-        const wz = z - camera.posZ; // negative in front of camera
+        const wz = oz - camera.posZ; // negative in front of camera
 
         // Rotate world around camera look pitch
         const ry = wy * camera.pitchCos + (wz + camera.posZ) * camera.pitchSin;
@@ -547,11 +619,77 @@
         const depth = Math.max(0.5, -rz);
         const s = camera.fovScale / depth;
         return {
-          x: camera.cx + x * s,
+          x: camera.cx + ox * s,
           y: camera.cy - ry * s,
           scale: s,
           depth,
         };
+      }
+
+      /**
+       * Smoothly updates zoom, orbit yaw, and periodic auto walk-around choreography.
+       */
+      function updateCamera(dt) {
+        if (camera.userHoldTimer > 0) {
+          camera.userHoldTimer = Math.max(0, camera.userHoldTimer - dt);
+        }
+
+        const tourActive = camera.autoTour && !state.paused && camera.userHoldTimer <= 0 && !camera.dragging;
+        if (tourActive) {
+          camera.tourTime += dt;
+          // 44-second cycle: calm still front view (20s), then a periodic gentle zoom & walk-around pass (24s)
+          const cycle = camera.tourTime % 44;
+          let zGoal = 1.0;
+          let yGoal = BASE_LOOK_Y;
+          let yawGoal = 0;
+
+          const smooth = (edge0, edge1, x) => {
+            const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+            return u * u * (3 - 2 * u);
+          };
+
+          if (cycle < 20) {
+            // Hold a calm, steady front view with no perspective drift
+            zGoal = 1.0;
+            yGoal = BASE_LOOK_Y;
+            yawGoal = 0;
+          } else if (cycle < 27) {
+            // Smooth zoom in to candles & lower alpine village with a gentle side peek
+            const b = smooth(20, 23.8, cycle);
+            zGoal = 1.0 + b * 0.72;
+            yGoal = BASE_LOOK_Y + b * (0.98 - BASE_LOOK_Y);
+            yawGoal = b * 0.44;
+          } else if (cycle < 34) {
+            // Glide up to the 3D carved reindeer tier, drifting softly across
+            const b = smooth(27, 31.2, cycle);
+            zGoal = 1.72 + b * 0.14;
+            yGoal = 0.98 + b * (1.72 - 0.98);
+            yawGoal = 0.44 - b * 0.80;
+          } else if (cycle < 40) {
+            // Tilt up closely to golden stars & angled turbine blades, returning toward front
+            const b = smooth(34, 37.8, cycle);
+            zGoal = 1.86 - b * 0.34;
+            yGoal = 1.72 + b * (3.12 - 1.72);
+            yawGoal = -0.36 + b * 0.36;
+          } else {
+            // Pull back gracefully to the still front view
+            const b = smooth(40, 43.6, cycle);
+            zGoal = 1.52 - b * 0.52;
+            yGoal = 3.12 + b * (BASE_LOOK_Y - 3.12);
+            yawGoal = 0;
+          }
+
+          camera.targetZoom = zGoal;
+          camera.targetLookY = yGoal;
+          camera.targetYaw = yawGoal;
+        }
+
+        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 2.2));
+        camera.zoom += (camera.targetZoom - camera.zoom) * lerp;
+        camera.lookY += (camera.targetLookY - camera.lookY) * lerp;
+        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 3.2));
+
+        updateCameraBasis();
       }
 
       /* =====================================================================
@@ -606,6 +744,7 @@
         draft: 0.15,
         paused: false,
         showAirflow: true,
+        showParticles: false,
         soundEnabled: false,
         hoveredCandle: -1,
         ambientWarmth: 1,
@@ -989,17 +1128,18 @@
         const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
         const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
 
-        // Stronger wind gusts slightly shift rising plumes away from optimal blade alignment
-        const plumeAlignment = Math.max(0.45, 1 - windSpeed * 0.42);
+        // Periodic shifting room air currents gently wax and wane how cleanly the updraft catches the blades
+        const updraftWave = 0.68 + 0.32 * softNoise(t * 0.24 + 0.7);
+        const plumeAlignment = Math.max(0.28, (1 - windSpeed * 0.58) * updraftWave);
         const turbulence =
           softNoise(t * 1.45) * 0.16 * (0.14 + windSpeed * 2.1);
 
-        const inertia = 2.65;
-        const torqueDrive = totalHeat * 0.56 * pitchFactor * plumeAlignment;
+        const inertia = 2.85;
+        const torqueDrive = totalHeat * 0.46 * pitchFactor * plumeAlignment;
 
         // Viscous + quadratic air drag + tiny wooden pivot Coulomb friction
-        const viscousDrag = 0.72 * state.omega;
-        const quadDrag = 0.24 * Math.abs(state.omega) * state.omega;
+        const viscousDrag = 0.78 * state.omega;
+        const quadDrag = 0.28 * Math.abs(state.omega) * state.omega;
         const coulombFriction =
           Math.abs(state.omega) > 0.008 ? 0.085 * Math.sign(state.omega) : 0;
 
@@ -1177,21 +1317,22 @@
           botPts.push({ p: project(x, yBottom, z), x, z, a });
         }
 
-        // Draw visible front side faces
+        // Draw visible front side faces (in camera space so 360° orbit sorts cleanly)
         const faces = [];
         for (let i = 0; i < sides; i++) {
           const j = (i + 1) % sides;
           const mx = (topPts[i].x + topPts[j].x) * 0.5;
           const mz = (topPts[i].z + topPts[j].z) * 0.5;
-          if (mz > -0.25) {
-            faces.push({ i, j, mx, mz, depth: mz });
+          const cam = toCamXZ(mx, mz);
+          if (cam.z > -0.25) {
+            faces.push({ i, j, mx, mz, camX: cam.x, camZ: cam.z, depth: cam.z });
           }
         }
         faces.sort((a, b) => a.depth - b.depth);
 
         for (const f of faces) {
           const warmth = sampleCandleWarmth(f.mx, (yBottom + yTop) * 0.5, f.mz);
-          const normDot = Math.max(0.22, (f.mz / radius) * 0.65 + (f.mx / radius) * 0.25 + 0.42);
+          const normDot = Math.max(0.22, (f.camZ / radius) * 0.65 + (f.camX / radius) * 0.25 + 0.42);
           ctx.beginPath();
           ctx.moveTo(topPts[f.i].p.x, topPts[f.i].p.y);
           ctx.lineTo(topPts[f.j].p.x, topPts[f.j].p.y);
@@ -1239,8 +1380,9 @@
         const segs = 40;
         const topPts = [];
         const botPts = [];
+        // Offset sampling by -camera.yaw so indices 0..segs/2 always trace the camera-facing rim
         for (let i = 0; i <= segs; i++) {
-          const a = (i / segs) * Math.PI * 2;
+          const a = (i / segs) * Math.PI * 2 - camera.yaw;
           const x = Math.cos(a) * radius;
           const z = Math.sin(a) * radius;
           topPts.push(project(x, yTop, z));
@@ -1248,13 +1390,10 @@
         }
 
         // Front side cylindrical skirt
+        const cp = project(0, yTop, 0);
+        const rx = Math.max(6, radius * cp.scale);
         const centerW = sampleCandleWarmth(0, yTop, radius * 0.4);
-        const sideGrad = ctx.createLinearGradient(
-          project(-radius, yTop, 0).x,
-          0,
-          project(radius, yTop, 0).x,
-          0
-        );
+        const sideGrad = ctx.createLinearGradient(cp.x - rx, 0, cp.x + rx, 0);
         sideGrad.addColorStop(0, shadeColor(rimColor, 0.36 + state.ambientWarmth * 0.3, centerW * 0.35));
         sideGrad.addColorStop(0.5, shadeColor(rimColor, 0.62 + state.ambientWarmth * 0.38, centerW * 0.52));
         sideGrad.addColorStop(1, shadeColor(rimColor, 0.32 + state.ambientWarmth * 0.28, centerW * 0.35));
@@ -1273,10 +1412,7 @@
         ctx.fill();
 
         // Top surface with subtle radial warmth + concentric lathe groove
-        const cp = project(0, yTop, 0);
-        const edgeP = project(radius, yTop, 0);
-        const rx = Math.abs(edgeP.x - cp.x);
-        const ry = Math.max(4, Math.abs(project(0, yTop, radius).y - project(0, yTop, -radius).y) * 0.5);
+        const ry = Math.max(4, rx * Math.abs(camera.pitchSin) * 1.15);
 
         const topGrad = ctx.createRadialGradient(cp.x, cp.y - ry * 0.15, rx * 0.08, cp.x, cp.y, rx);
         topGrad.addColorStop(0, shadeColor(topColor, 0.52 + state.ambientWarmth * 0.44, centerW * 0.45));
@@ -1297,7 +1433,7 @@
         if (goldStripe) {
           ctx.beginPath();
           for (let i = 0; i <= segs / 2; i++) {
-            const a = (i / segs) * Math.PI * 2;
+            const a = (i / segs) * Math.PI * 2 - camera.yaw;
             const p = project(Math.cos(a) * radius, yTop - thickness * 0.5, Math.sin(a) * radius);
             if (i === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
@@ -1714,18 +1850,19 @@
           const midR = (rInner + rOuter) * 0.5;
           const midX = dirX * midR;
           const midZ = dirZ * midR;
+          const midCam = toCamXZ(midX, midZ);
 
-          // Surface normal of blade (used for warm underside lighting vs cooler top)
+          // Surface normal of blade in camera space (warm underside lighting vs cooler top)
           const ny = cosP;
           const nt = -sinP;
-          const normZ = nt * tanZ;
+          const normZ = nt * toCamXZ(tanX, tanZ).z;
 
           blades.push({
             a,
             spokeStart: project(dirX * 0.14, FAN_Y, dirZ * 0.14),
             spokeEnd: project(dirX * rInner, FAN_Y, dirZ * rInner),
             corners: [project(c0.x, c0.y, c0.z), project(c1.x, c1.y, c1.z), project(c2.x, c2.y, c2.z), project(c3.x, c3.y, c3.z)],
-            depth: midZ,
+            depth: midCam.z,
             midX,
             midZ,
             ny,
@@ -2071,7 +2208,9 @@
           const endY = FAN_Y + 0.55;
           const steps = 18;
 
-          // Two wispy parallel streams per candle shaped by the live wind vector
+          // Soft, diffused convection plume + delicate translucent core ribbon
+          const startProj = project(c.x, startY, c.z);
+          const endProj = project(c.x, endY, c.z);
           for (let stream = 0; stream < 2; stream++) {
             const offsetPhase = c.phase + stream * 2.1;
             ctx.beginPath();
@@ -2092,19 +2231,28 @@
               if (s === 0) ctx.moveTo(p.x, p.y);
               else ctx.lineTo(p.x, p.y);
             }
-            const grad = ctx.createLinearGradient(
-              project(c.x, startY, c.z).x,
-              project(c.x, startY, c.z).y,
-              project(c.x, endY, c.z).x,
-              project(c.x, endY, c.z).y
-            );
-            const alpha = (stream === 0 ? 0.16 : 0.09) * c.intensity;
-            grad.addColorStop(0, `rgba(255, 200, 120, ${alpha})`);
-            grad.addColorStop(0.65, `rgba(255, 168, 86, ${alpha * 0.72})`);
-            grad.addColorStop(1, "rgba(255, 140, 60, 0)");
-            ctx.strokeStyle = grad;
-            ctx.lineWidth = stream === 0 ? 2.4 : 1.3;
+            const grad = ctx.createLinearGradient(startProj.x, startProj.y, endProj.x, endProj.y);
+            if (stream === 0) {
+              // Wide, smudged ambient heat haze column
+              const a = 0.048 * c.intensity;
+              grad.addColorStop(0, "rgba(255, 198, 120, 0)");
+              grad.addColorStop(0.18, `rgba(255, 192, 114, ${a})`);
+              grad.addColorStop(0.62, `rgba(255, 162, 84, ${a * 0.72})`);
+              grad.addColorStop(1, "rgba(255, 130, 56, 0)");
+              ctx.strokeStyle = grad;
+              ctx.lineWidth = 11;
+            } else {
+              // Very subtle inner curling wisp
+              const a = 0.068 * c.intensity;
+              grad.addColorStop(0, "rgba(255, 210, 140, 0)");
+              grad.addColorStop(0.22, `rgba(255, 200, 124, ${a})`);
+              grad.addColorStop(0.68, `rgba(255, 166, 86, ${a * 0.58})`);
+              grad.addColorStop(1, "rgba(255, 140, 60, 0)");
+              ctx.strokeStyle = grad;
+              ctx.lineWidth = 2.6;
+            }
             ctx.lineCap = "round";
+            ctx.lineJoin = "round";
             ctx.stroke();
           }
         }
@@ -2112,28 +2260,50 @@
       }
 
       function drawParticlesAndSmoke() {
-        // Rising heat wisps & tiny glowing embers
-        ctx.save();
-        ctx.globalCompositeOperation = "screen";
-        for (const p of state.particles) {
-          const lifeRatio = p.life / p.maxLife;
-          const fade = Math.sin(lifeRatio * Math.PI);
-          const proj = project(p.x, p.y, p.z);
-          const rad = Math.max(1.2, p.size * proj.scale * (0.7 + lifeRatio * 0.7));
+        // Soft smudged rising heat wisps & subtle glowing embers (independently toggleable)
+        if (state.showParticles) {
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          for (const p of state.particles) {
+            const lifeRatio = p.life / p.maxLife;
+            const fade = Math.sin(lifeRatio * Math.PI);
+            const proj = project(p.x, p.y, p.z);
+            const baseRad = Math.max(1.8, p.size * proj.scale * (0.85 + lifeRatio * 1.15));
 
-          if (p.ember) {
-            ctx.fillStyle = `rgba(255, 210, 120, ${fade * 0.72})`;
-            ctx.beginPath();
-            ctx.arc(proj.x, proj.y, rad * 0.7, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (state.showAirflow) {
-            ctx.fillStyle = `rgba(255, 186, 108, ${fade * 0.22})`;
-            ctx.beginPath();
-            ctx.arc(proj.x, proj.y, rad * 1.45, 0, Math.PI * 2);
-            ctx.fill();
+            if (p.ember) {
+              // Very soft, diffused warm spark with no harsh pinpoint center
+              const er = baseRad * 2.2;
+              const eg = ctx.createRadialGradient(proj.x, proj.y, 0, proj.x, proj.y, er);
+              eg.addColorStop(0, `rgba(255, 214, 138, ${fade * 0.18})`);
+              eg.addColorStop(0.28, `rgba(255, 174, 82, ${fade * 0.10})`);
+              eg.addColorStop(0.65, `rgba(255, 136, 48, ${fade * 0.03})`);
+              eg.addColorStop(1, "rgba(255, 120, 36, 0)");
+              ctx.fillStyle = eg;
+              ctx.beginPath();
+              ctx.arc(proj.x, proj.y, er, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (state.showAirflow) {
+              // Broad, feather-soft gaussian-like haze smudge with virtually invisible center
+              const wr = baseRad * 3.8;
+              const tilt = Math.atan2(p.vx + state.wind.x * 0.85, p.vy) * 0.65;
+              ctx.save();
+              ctx.translate(proj.x, proj.y);
+              ctx.rotate(tilt);
+              ctx.scale(0.68, 1.65);
+              const wg = ctx.createRadialGradient(0, 0, 0, 0, 0, wr);
+              wg.addColorStop(0, `rgba(255, 198, 128, ${fade * 0.022})`);
+              wg.addColorStop(0.35, `rgba(255, 182, 108, ${fade * 0.016})`);
+              wg.addColorStop(0.7, `rgba(255, 160, 84, ${fade * 0.007})`);
+              wg.addColorStop(1, "rgba(255, 140, 60, 0)");
+              ctx.fillStyle = wg;
+              ctx.beginPath();
+              ctx.arc(0, 0, wr, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
           }
+          ctx.restore();
         }
-        ctx.restore();
 
         // Extinguished candle smoke wisps
         ctx.save();
@@ -2159,17 +2329,19 @@
       function render() {
         drawBackground();
 
-        // Sort pillars & candles by Z depth so front ones overlap tiers properly
+        // Sort pillars & candles by camera-space Z depth so 360° orbit overlaps accurately
         const pillars = [];
         for (let i = 0; i < NUM_CANDLES; i++) {
           const theta = hexToAngle(i, NUM_CANDLES);
-          pillars.push({ theta, z: Math.sin(theta) * PILLAR_RING_R });
+          const cam = toCamXZ(Math.cos(theta) * PILLAR_RING_R, Math.sin(theta) * PILLAR_RING_R);
+          pillars.push({ theta, z: cam.z });
         }
         const backPillars = pillars.filter((p) => p.z < 0).sort((a, b) => a.z - b.z);
         const frontPillars = pillars.filter((p) => p.z >= 0).sort((a, b) => a.z - b.z);
 
-        const backCandles = state.candles.filter((c) => c.z < 0).sort((a, b) => a.z - b.z);
-        const frontCandles = state.candles.filter((c) => c.z >= 0).sort((a, b) => a.z - b.z);
+        const candleOrder = state.candles.map((c) => ({ c, z: toCamXZ(c.x, c.z).z }));
+        const backCandles = candleOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.c);
+        const frontCandles = candleOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.c);
 
         // 1. Hexagonal carved walnut & birch base plinth
         drawPolygonPrism(0.0, 0.16, BASE_RADIUS, 6, Math.PI / 6, PALETTE.walnutLight, PALETTE.walnutDark, PALETTE.crimson);
@@ -2185,10 +2357,10 @@
           const tier = TIERS[tIdx];
           drawDisc(tier.y, tier.radius, tier.thickness, PALETTE.birchLight, PALETTE.walnutDark, true);
 
-          const props = tierProps[tier.kind].map((prop) => ({
-            prop,
-            z: Math.sin(prop.angle + state.angle) * prop.r,
-          }));
+          const props = tierProps[tier.kind].map((prop) => {
+            const a = prop.angle + state.angle;
+            return { prop, z: toCamXZ(Math.cos(a) * prop.r, Math.sin(a) * prop.r).z };
+          });
           const backProps = props.filter((p) => p.z < 0).sort((a, b) => a.z - b.z);
           const frontProps = props.filter((p) => p.z >= 0).sort((a, b) => a.z - b.z);
 
@@ -2230,6 +2402,11 @@
       const draftSlider = document.getElementById("draftSlider");
       const draftVal = document.getElementById("draftVal");
       const airflowToggle = document.getElementById("airflowToggle");
+      const particlesToggle = document.getElementById("particlesToggle");
+      const zoomSlider = document.getElementById("zoomSlider");
+      const zoomVal = document.getElementById("zoomVal");
+      const autoTourToggle = document.getElementById("autoTourToggle");
+      const resetViewBtn = document.getElementById("resetViewBtn");
       const soundToggle = document.getElementById("soundToggle");
 
       let panelOpen = false;
@@ -2314,6 +2491,34 @@
         state.showAirflow = airflowToggle.checked;
       });
 
+      particlesToggle.addEventListener("change", () => {
+        state.showParticles = particlesToggle.checked;
+      });
+
+      zoomSlider.addEventListener("input", () => {
+        const z = Number(zoomSlider.value) / 100;
+        camera.targetZoom = z;
+        camera.userHoldTimer = 8;
+        zoomVal.textContent = `${z.toFixed(1)}×`;
+      });
+
+      autoTourToggle.addEventListener("change", () => {
+        camera.autoTour = autoTourToggle.checked;
+        if (camera.autoTour) {
+          camera.userHoldTimer = 0;
+        }
+      });
+
+      resetViewBtn.addEventListener("click", () => {
+        camera.targetZoom = 1.0;
+        camera.targetYaw = 0;
+        camera.targetLookY = BASE_LOOK_Y;
+        camera.tourTime = 0;
+        camera.userHoldTimer = camera.autoTour ? 6 : 0;
+        zoomSlider.value = "100";
+        zoomVal.textContent = "1.0×";
+      });
+
       soundToggle.addEventListener("change", () => {
         state.soundEnabled = soundToggle.checked;
         if (state.soundEnabled) {
@@ -2358,22 +2563,58 @@
         return bestIdx;
       }
 
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+        camera.targetZoom = Math.max(0.75, Math.min(2.4, camera.targetZoom * factor));
+        camera.userHoldTimer = 10;
+        zoomSlider.value = String(Math.round(camera.targetZoom * 100));
+        zoomVal.textContent = `${camera.targetZoom.toFixed(1)}×`;
+      }, { passive: false });
+
       canvas.addEventListener("pointermove", (e) => {
+        if (camera.dragging) {
+          const dx = e.clientX - camera.lastX;
+          const dy = e.clientY - camera.lastY;
+          if (Math.hypot(dx, dy) > 2) camera.dragMoved = true;
+          camera.lastX = e.clientX;
+          camera.lastY = e.clientY;
+          camera.targetYaw += dx * 0.008;
+          camera.targetLookY = Math.max(0.65, Math.min(3.55, camera.targetLookY + dy * 0.006));
+          camera.userHoldTimer = 10;
+          canvas.style.cursor = "grabbing";
+          return;
+        }
         const idx = findHoveredCandle(e.clientX, e.clientY);
         state.hoveredCandle = idx;
-        canvas.style.cursor = idx >= 0 ? "pointer" : "default";
+        canvas.style.cursor = idx >= 0 ? "pointer" : "grab";
       });
 
       canvas.addEventListener("pointerdown", (e) => {
-        const idx = findHoveredCandle(e.clientX, e.clientY);
-        if (idx >= 0) {
-          toggleCandle(idx);
+        camera.dragging = true;
+        camera.dragMoved = false;
+        camera.lastX = e.clientX;
+        camera.lastY = e.clientY;
+      });
+
+      window.addEventListener("pointerup", (e) => {
+        if (!camera.dragging) return;
+        const wasDrag = camera.dragMoved;
+        camera.dragging = false;
+        if (!wasDrag) {
+          const idx = findHoveredCandle(e.clientX, e.clientY);
+          if (idx >= 0) {
+            toggleCandle(idx);
+          }
         }
+        canvas.style.cursor = findHoveredCandle(e.clientX, e.clientY) >= 0 ? "pointer" : "grab";
       });
 
       canvas.addEventListener("pointerleave", () => {
-        state.hoveredCandle = -1;
-        canvas.style.cursor = "default";
+        if (!camera.dragging) {
+          state.hoveredCandle = -1;
+          canvas.style.cursor = "default";
+        }
       });
 
       /* =====================================================================
@@ -2393,12 +2634,17 @@
           updateAudio(dt, 0);
         }
 
+        updateCamera(dt);
         render();
 
         hudTick += dt;
         if (hudTick > 0.1) {
           hudTick = 0;
           updateHudMetrics();
+          if (!camera.dragging) {
+            zoomSlider.value = String(Math.round(camera.zoom * 100));
+            zoomVal.textContent = `${camera.zoom.toFixed(1)}×`;
+          }
         }
 
         requestAnimationFrame(loop);
