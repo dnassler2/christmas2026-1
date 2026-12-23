@@ -2743,6 +2743,11 @@
                 drawTurbineFan();
                 drawCrownFinialBeads("front");
                 drawCrownDisc();
+              } else if (camera.posY >= FAN_Y) {
+                // Camera is above the turbine blades: all crown beads sit below the blades
+                drawCrownDisc();
+                drawCrownFinialBeads("all");
+                drawTurbineFan();
               } else {
                 drawCrownDisc();
                 drawCrownFinialBeads("back");
