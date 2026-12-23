@@ -526,7 +526,7 @@
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       // Camera & projection parameters (supports zoom, 360° orbit, and periodic auto tour)
-      const BASE_CAM_Y = 2.58;
+      const BASE_CAM_Y = 4.15;
       const BASE_CAM_Z = 9.8;
       const BASE_LOOK_Y = 2.08;
 
@@ -534,6 +534,7 @@
         baseDist: BASE_CAM_Z,
         posY: BASE_CAM_Y,
         posZ: BASE_CAM_Z,
+        dist: Math.hypot(BASE_CAM_Y - BASE_LOOK_Y, BASE_CAM_Z),
         lookY: BASE_LOOK_Y,
         targetLookY: BASE_LOOK_Y,
         yaw: 0,
@@ -560,12 +561,14 @@
       function updateCameraBasis() {
         const effZ = Math.max(3.6, camera.baseDist / camera.zoom);
         camera.posZ = effZ;
-        // Gently lower eye offset when zoomed closely onto lower tiers so framing stays natural
-        const dy = Math.max(0.28, (BASE_CAM_Y - BASE_LOOK_Y) / Math.pow(camera.zoom, 0.35));
+        // Maintain an elevated downward viewing angle—tilting slightly higher up close
+        // so you look comfortably down across the wooden tiers instead of edge-on.
+        const elevAngle = Math.min(0.42, 0.21 + Math.max(0, camera.zoom - 1.0) * 0.14);
+        const dy = camera.posZ * Math.tan(elevAngle);
         camera.posY = camera.lookY + dy;
-        const dist = Math.hypot(dy, camera.posZ);
-        camera.pitchSin = dy / dist;
-        camera.pitchCos = camera.posZ / dist;
+        camera.dist = Math.hypot(dy, camera.posZ);
+        camera.pitchSin = dy / camera.dist;
+        camera.pitchCos = camera.posZ / camera.dist;
         camera.yawSin = Math.sin(camera.yaw);
         camera.yawCos = Math.cos(camera.yaw);
       }
@@ -609,12 +612,10 @@
         const ox = x * camera.yawCos - z * camera.yawSin;
         const oz = x * camera.yawSin + z * camera.yawCos;
 
+        // Rotate around look target (0, lookY, 0) so camera sits at (0, 0, +dist)
         const wy = y - camera.lookY;
-        const wz = oz - camera.posZ; // negative in front of camera
-
-        // Rotate world around camera look pitch
-        const ry = wy * camera.pitchCos + (wz + camera.posZ) * camera.pitchSin;
-        const rz = -wy * camera.pitchSin + (wz + camera.posZ) * camera.pitchCos - camera.posZ;
+        const ry = wy * camera.pitchCos - oz * camera.pitchSin;
+        const rz = wy * camera.pitchSin + oz * camera.pitchCos - camera.dist;
 
         const depth = Math.max(0.5, -rz);
         const s = camera.fovScale / depth;
@@ -821,14 +822,12 @@
           { type: "pine", angle: 5.08, r: 0.46, scale: 0.85 },
         ],
         stars: [
-          { type: "star", angle: 0.0, r: 0.38, scale: 0.95 },
-          { type: "pine", angle: 0.78, r: 0.37, scale: 0.66 },
-          { type: "star", angle: 1.57, r: 0.38, scale: 0.92 },
-          { type: "pine", angle: 2.36, r: 0.37, scale: 0.66 },
-          { type: "star", angle: 3.14, r: 0.38, scale: 0.95 },
-          { type: "pine", angle: 3.92, r: 0.37, scale: 0.66 },
-          { type: "star", angle: 4.71, r: 0.38, scale: 0.92 },
-          { type: "pine", angle: 5.50, r: 0.37, scale: 0.66 },
+          { type: "star", angle: 0.0, r: 0.41, scale: 1.05 },
+          { type: "pine", angle: 1.05, r: 0.42, scale: 0.7 },
+          { type: "star", angle: 2.09, r: 0.41, scale: 1.05 },
+          { type: "pine", angle: 3.14, r: 0.42, scale: 0.7 },
+          { type: "star", angle: 4.19, r: 0.41, scale: 1.05 },
+          { type: "pine", angle: 5.24, r: 0.42, scale: 0.7 },
         ],
       };
 
@@ -1375,9 +1374,14 @@
 
       /**
        * Draws a turned wooden disc (tier platform or upper crown ring).
+       * Automatically switches between top-face and bottom-face rendering
+       * depending on whether the camera is above or below the disc.
        */
       function drawDisc(yTop, radius, thickness, topColor, rimColor, goldStripe = true) {
         const segs = 40;
+        const yBot = yTop - thickness;
+        const viewingFromBelow = camera.posY < yTop;
+
         const topPts = [];
         const botPts = [];
         // Offset sampling by -camera.yaw so indices 0..segs/2 always trace the camera-facing rim
@@ -1386,61 +1390,84 @@
           const x = Math.cos(a) * radius;
           const z = Math.sin(a) * radius;
           topPts.push(project(x, yTop, z));
-          botPts.push(project(x, yTop - thickness, z));
+          botPts.push(project(x, yBot, z));
         }
 
-        // Front side cylindrical skirt
-        const cp = project(0, yTop, 0);
+        const cp = project(0, viewingFromBelow ? yBot : yTop, 0);
         const rx = Math.max(6, radius * cp.scale);
-        const centerW = sampleCandleWarmth(0, yTop, radius * 0.4);
-        const sideGrad = ctx.createLinearGradient(cp.x - rx, 0, cp.x + rx, 0);
-        sideGrad.addColorStop(0, shadeColor(rimColor, 0.36 + state.ambientWarmth * 0.3, centerW * 0.35));
-        sideGrad.addColorStop(0.5, shadeColor(rimColor, 0.62 + state.ambientWarmth * 0.38, centerW * 0.52));
-        sideGrad.addColorStop(1, shadeColor(rimColor, 0.32 + state.ambientWarmth * 0.28, centerW * 0.35));
-
-        ctx.beginPath();
-        for (let i = 0; i <= segs / 2; i++) {
-          const p = topPts[i];
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        for (let i = segs / 2; i >= 0; i--) {
-          ctx.lineTo(botPts[i].x, botPts[i].y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = sideGrad;
-        ctx.fill();
-
-        // Top surface with subtle radial warmth + concentric lathe groove
+        const centerW = sampleCandleWarmth(0, viewingFromBelow ? yBot : yTop, radius * 0.4);
         const ry = Math.max(4, rx * Math.abs(camera.pitchSin) * 1.15);
 
-        const topGrad = ctx.createRadialGradient(cp.x, cp.y - ry * 0.15, rx * 0.08, cp.x, cp.y, rx);
-        topGrad.addColorStop(0, shadeColor(topColor, 0.52 + state.ambientWarmth * 0.44, centerW * 0.45));
-        topGrad.addColorStop(0.76, shadeColor(topColor, 0.38 + state.ambientWarmth * 0.38, centerW * 0.35));
-        topGrad.addColorStop(1, shadeColor(PALETTE.walnutLight, 0.34 + state.ambientWarmth * 0.28, centerW * 0.25));
+        const drawSkirt = () => {
+          const sideGrad = ctx.createLinearGradient(cp.x - rx, 0, cp.x + rx, 0);
+          sideGrad.addColorStop(0, shadeColor(rimColor, 0.36 + state.ambientWarmth * 0.3, centerW * 0.35));
+          sideGrad.addColorStop(0.5, shadeColor(rimColor, 0.62 + state.ambientWarmth * 0.38, centerW * 0.52));
+          sideGrad.addColorStop(1, shadeColor(rimColor, 0.32 + state.ambientWarmth * 0.28, centerW * 0.35));
 
-        ctx.beginPath();
-        for (let i = 0; i < segs; i++) {
-          const p = topPts[i];
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = topGrad;
-        ctx.fill();
-
-        // Subtle gold rim accent
-        if (goldStripe) {
           ctx.beginPath();
           for (let i = 0; i <= segs / 2; i++) {
-            const a = (i / segs) * Math.PI * 2 - camera.yaw;
-            const p = project(Math.cos(a) * radius, yTop - thickness * 0.5, Math.sin(a) * radius);
+            const p = topPts[i];
             if (i === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
           }
-          ctx.strokeStyle = shadeColor(PALETTE.gold, 0.48 + state.ambientWarmth * 0.4, centerW * 0.5, 0.72);
-          ctx.lineWidth = Math.max(1.2, cp.scale * 0.015);
-          ctx.stroke();
+          for (let i = segs / 2; i >= 0; i--) {
+            ctx.lineTo(botPts[i].x, botPts[i].y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = sideGrad;
+          ctx.fill();
+
+          if (goldStripe) {
+            ctx.beginPath();
+            for (let i = 0; i <= segs / 2; i++) {
+              const a = (i / segs) * Math.PI * 2 - camera.yaw;
+              const p = project(Math.cos(a) * radius, yTop - thickness * 0.5, Math.sin(a) * radius);
+              if (i === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            ctx.strokeStyle = shadeColor(PALETTE.gold, 0.48 + state.ambientWarmth * 0.4, centerW * 0.5, 0.72);
+            ctx.lineWidth = Math.max(1.2, cp.scale * 0.015);
+            ctx.stroke();
+          }
+        };
+
+        if (viewingFromBelow) {
+          // From below: warm candle-lit underside sits behind the front cylindrical rim
+          const botGrad = ctx.createRadialGradient(cp.x, cp.y + ry * 0.1, rx * 0.08, cp.x, cp.y, rx);
+          botGrad.addColorStop(0, shadeColor(rimColor, 0.34 + state.ambientWarmth * 0.46, centerW * 0.62));
+          botGrad.addColorStop(0.75, shadeColor(rimColor, 0.28 + state.ambientWarmth * 0.38, centerW * 0.48));
+          botGrad.addColorStop(1, shadeColor(PALETTE.walnutDark, 0.26 + state.ambientWarmth * 0.28, centerW * 0.32));
+
+          ctx.beginPath();
+          for (let i = 0; i < segs; i++) {
+            const p = botPts[i];
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = botGrad;
+          ctx.fill();
+
+          // Front rim skirt sits cleanly in front of both the underside and objects above
+          drawSkirt();
+        } else {
+          // From above: front rim skirt first, then top surface
+          drawSkirt();
+
+          const topGrad = ctx.createRadialGradient(cp.x, cp.y - ry * 0.15, rx * 0.08, cp.x, cp.y, rx);
+          topGrad.addColorStop(0, shadeColor(topColor, 0.52 + state.ambientWarmth * 0.44, centerW * 0.45));
+          topGrad.addColorStop(0.76, shadeColor(topColor, 0.38 + state.ambientWarmth * 0.38, centerW * 0.35));
+          topGrad.addColorStop(1, shadeColor(PALETTE.walnutLight, 0.34 + state.ambientWarmth * 0.28, centerW * 0.25));
+
+          ctx.beginPath();
+          for (let i = 0; i < segs; i++) {
+            const p = topPts[i];
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = topGrad;
+          ctx.fill();
         }
       }
 
@@ -1660,6 +1687,92 @@
       }
 
       /**
+       * Draws a carved 3D faceted brass/gold star ornament resting on a turned wooden pedestal.
+       * Oriented radially around the tier so it turns smoothly in perspective up close.
+       */
+      function drawStarOrnament3D(tierY, worldAngle, radius, propScale, light, warmth) {
+        const cx = Math.cos(worldAngle) * radius;
+        const cz = Math.sin(worldAngle) * radius;
+        // Tangent direction (star face turns gracefully as the tier spins)
+        const tx = -Math.sin(worldAngle);
+        const tz = Math.cos(worldAngle);
+        // Outward normal direction
+        const nx = Math.cos(worldAngle);
+        const nz = Math.sin(worldAngle);
+
+        const pBase = project(cx, tierY, cz);
+        const s = pBase.scale * propScale;
+
+        // Turned wooden pedestal disc firmly seated on the tier
+        const pedW = Math.max(3, s * 0.075);
+        const pedH = Math.max(1.5, s * 0.028);
+        ctx.fillStyle = shadeColor(PALETTE.walnutDark, light * 0.95, warmth * 0.35);
+        ctx.beginPath();
+        ctx.ellipse(pBase.x, pBase.y, pedW, pedH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shadeColor(PALETTE.walnutLight, light * 1.05, warmth * 0.48);
+        ctx.beginPath();
+        ctx.ellipse(pBase.x, pBase.y - s * 0.022, pedW * 0.72, pedH * 0.78, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Brass mounting rod & tiny collar bead
+        const stemBase = project(cx, tierY + 0.026 * propScale, cz);
+        const starCenterY = tierY + 0.255 * propScale;
+        const stemTop = project(cx, starCenterY - 0.045 * propScale, cz);
+        ctx.strokeStyle = shadeColor(PALETTE.gold, light * 1.05, warmth * 0.45);
+        ctx.lineWidth = Math.max(1.6, s * 0.018);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(stemBase.x, stemBase.y);
+        ctx.lineTo(stemTop.x, stemTop.y);
+        ctx.stroke();
+
+        // 3D faceted 5-point Bethlehem star (front & back center apexes give real carved thickness)
+        const outerR = 0.118 * propScale;
+        const innerR = 0.049 * propScale;
+        const halfThick = 0.03 * propScale;
+
+        const rimPts = [];
+        for (let i = 0; i < 10; i++) {
+          const rad = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / 5 + Math.PI / 2;
+          const u = Math.cos(a) * rad;
+          const v = Math.sin(a) * rad;
+          rimPts.push(project(cx + tx * u, starCenterY + v, cz + tz * u));
+        }
+        const apexFront = project(cx + nx * halfThick, starCenterY, cz + nz * halfThick);
+        const apexBack = project(cx - nx * halfThick, starCenterY, cz - nz * halfThick);
+
+        // Determine which apex faces the camera so we shade & order facets naturally
+        const frontDot = toCamXZ(nx, nz).z;
+        const nearApex = frontDot >= 0 ? apexFront : apexBack;
+        const farApex = frontDot >= 0 ? apexBack : apexFront;
+
+        const drawFacets = (apex, isNear) => {
+          for (let i = 0; i < 10; i++) {
+            const p1 = rimPts[i];
+            const p2 = rimPts[(i + 1) % 10];
+            // Alternating facet brightness creates crisp carved gold bevels
+            const bevel = i % 2 === 0 ? 1.12 : 0.78;
+            const facetLight = (isNear ? 0.62 : 0.42) + state.ambientWarmth * 0.45 * bevel;
+            ctx.beginPath();
+            ctx.moveTo(apex.x, apex.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.closePath();
+            ctx.fillStyle = shadeColor(PALETTE.gold, facetLight, warmth * (isNear ? 0.68 : 0.42));
+            ctx.fill();
+            ctx.strokeStyle = `rgba(255, 240, 192, ${isNear ? 0.34 : 0.14})`;
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+          }
+        };
+
+        drawFacets(farApex, false);
+        drawFacets(nearApex, true);
+      }
+
+      /**
        * Draws a single carved wooden figure (pine, house, reindeer, snowman, or golden star)
        * along with its soft moving contact shadow cast away from the nearest lit candle.
        */
@@ -1763,33 +1876,7 @@
         } else if (prop.type === "reindeer") {
           drawReindeer3D(tierY, worldAngle, prop.r, prop.scale, light, warmth);
         } else if (prop.type === "star") {
-          // Brass stem
-          ctx.strokeStyle = shadeColor(PALETTE.gold, light, warmth * 0.4);
-          ctx.lineWidth = Math.max(1.2, s * 0.016);
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x, p.y - s * 0.2);
-          ctx.stroke();
-
-          // Carved 5-point golden star
-          const cy = p.y - s * 0.24;
-          const outer = s * 0.105;
-          const inner = s * 0.046;
-          ctx.beginPath();
-          for (let i = 0; i < 10; i++) {
-            const rad = i % 2 === 0 ? outer : inner;
-            const a = (i * Math.PI) / 5 - Math.PI / 2;
-            const sx = p.x + Math.cos(a) * rad;
-            const sy = cy + Math.sin(a) * rad;
-            if (i === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
-          }
-          ctx.closePath();
-          ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.55, warmth * 0.6);
-          ctx.fill();
-          ctx.strokeStyle = `rgba(255, 240, 190, ${0.45 * state.ambientWarmth})`;
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
+          drawStarOrnament3D(tierY, worldAngle, prop.r, prop.scale, light, warmth);
         }
       }
 
@@ -2352,10 +2439,12 @@
         for (const c of backCandles) drawCandle(c);
 
         // 3. Lower spindle + 3 rotating tiers (each with back/front sorted figures)
+        // Properly order disc vs. objects depending on whether camera looks down or up at the tier.
         drawSpindleSegment(0.24, TIERS[0].y);
         for (let tIdx = 0; tIdx < TIERS.length; tIdx++) {
           const tier = TIERS[tIdx];
-          drawDisc(tier.y, tier.radius, tier.thickness, PALETTE.birchLight, PALETTE.walnutDark, true);
+          const viewingTierFromBelow = camera.posY < tier.y;
+          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : FAN_Y;
 
           const props = tierProps[tier.kind].map((prop) => {
             const a = prop.angle + state.angle;
@@ -2364,12 +2453,20 @@
           const backProps = props.filter((p) => p.z < 0).sort((a, b) => a.z - b.z);
           const frontProps = props.filter((p) => p.z >= 0).sort((a, b) => a.z - b.z);
 
-          for (const item of backProps) drawTierProp(item.prop, tier.y);
-
-          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : FAN_Y;
-          drawSpindleSegment(tier.y, nextY);
-
-          for (const item of frontProps) drawTierProp(item.prop, tier.y);
+          if (viewingTierFromBelow) {
+            // Camera is below this platform: draw objects & upper spindle first,
+            // then the solid platform rim/underside in front so it cleanly occludes them.
+            for (const item of backProps) drawTierProp(item.prop, tier.y);
+            drawSpindleSegment(tier.y, nextY);
+            for (const item of frontProps) drawTierProp(item.prop, tier.y);
+            drawDisc(tier.y, tier.radius, tier.thickness, PALETTE.birchLight, PALETTE.walnutDark, true);
+          } else {
+            // Camera is above this platform: draw platform first, then objects sitting on top.
+            drawDisc(tier.y, tier.radius, tier.thickness, PALETTE.birchLight, PALETTE.walnutDark, true);
+            for (const item of backProps) drawTierProp(item.prop, tier.y);
+            drawSpindleSegment(tier.y, nextY);
+            for (const item of frontProps) drawTierProp(item.prop, tier.y);
+          }
         }
 
         // 4. Upper scalloped crown ring & turbine fan wheel
