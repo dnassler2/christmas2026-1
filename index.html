@@ -659,7 +659,7 @@
             lookY: () => randRange(0.85, 1.18),
             elevDeg: () => randRange(-6, 32),
             yawAbs: () => randRange(0.22, 1.12),
-            hold: () => randRange(5.5, 8.2),
+            hold: () => randRange(8.5, 12.0),
           },
           {
             kind: "reindeer",
@@ -667,7 +667,7 @@
             lookY: () => randRange(1.55, 1.88),
             elevDeg: () => randRange(-4, 36),
             yawAbs: () => randRange(0.26, 1.35),
-            hold: () => randRange(5.5, 8.2),
+            hold: () => randRange(8.5, 12.0),
           },
           {
             kind: "stars",
@@ -675,7 +675,7 @@
             lookY: () => randRange(2.42, 2.74),
             elevDeg: () => randRange(-8, 38),
             yawAbs: () => randRange(0.24, 1.25),
-            hold: () => randRange(5.0, 7.6),
+            hold: () => randRange(8.0, 11.5),
           },
           {
             kind: "turbine",
@@ -683,7 +683,7 @@
             lookY: () => randRange(3.12, 3.45),
             elevDeg: () => randRange(-10, 40),
             yawAbs: () => randRange(0.2, 1.15),
-            hold: () => randRange(5.0, 7.4),
+            hold: () => randRange(8.0, 11.5),
           },
           {
             kind: "overview",
@@ -691,7 +691,7 @@
             lookY: () => randRange(1.96, 2.2),
             elevDeg: () => randRange(18, 42),
             yawAbs: () => randRange(0.32, 0.95),
-            hold: () => randRange(5.2, 7.8),
+            hold: () => randRange(8.2, 11.5),
           },
         ];
 
@@ -770,11 +770,11 @@
           camera.targetElevDeg = camera.tourCurrent.elevDeg;
         }
 
-        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 1.7));
+        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 0.62));
         camera.zoom += (camera.targetZoom - camera.zoom) * lerp;
         camera.lookY += (camera.targetLookY - camera.lookY) * lerp;
         camera.elevDeg += (camera.targetElevDeg - camera.elevDeg) * lerp;
-        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 1.8));
+        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 0.65));
 
         updateCameraBasis();
       }
