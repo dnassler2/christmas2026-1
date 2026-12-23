@@ -1468,7 +1468,8 @@
       function drawDisc(yTop, radius, thickness, topColor, rimColor, goldStripe = true) {
         const segs = 40;
         const yBot = yTop - thickness;
-        const viewingFromBelow = camera.posY < yTop;
+        // Only show the underside once the camera is genuinely below the bottom face plane
+        const viewingFromBelow = camera.posY < yBot;
 
         const topPts = [];
         const botPts = [];
@@ -2608,14 +2609,20 @@
         for (const c of backCandles) drawCandle(c);
 
         // 3. Lower spindle + 3 rotating tiers + crown ring + turbine fan wheel
-        // Helper renders a single tier with correct disc/prop/axle order above or below.
+        // Sort every vertical level farthest-from-camera-eye-level first so axles ALWAYS
+        // meet the underside center of any platform above the camera, and emerge cleanly
+        // from the top center of any platform below the camera.
         const CROWN_Y_BOT = 3.225;
         const CROWN_Y_TOP = 3.30;
 
         const drawTierLevel = (tIdx) => {
           const tier = TIERS[tIdx];
-          const viewingTierFromBelow = camera.posY < tier.y;
-          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : CROWN_Y_BOT;
+          const tierBotY = tier.y - tier.thickness;
+          const viewingTierFromBelow = camera.posY < tierBotY;
+          const nextY =
+            tIdx < TIERS.length - 1
+              ? TIERS[tIdx + 1].y - TIERS[tIdx + 1].thickness
+              : CROWN_Y_BOT;
 
           const props = tierProps[tier.kind].map((prop) => {
             const a = prop.angle + state.angle;
@@ -2640,28 +2647,39 @@
           }
         };
 
-        drawSpindleSegment(0.24, TIERS[0].y);
-        drawTierLevel(0);
-        drawTierLevel(1);
+        const levels = [
+          {
+            y: 0.24,
+            draw: () => drawSpindleSegment(0.24, TIERS[0].y - TIERS[0].thickness),
+          },
+          { y: TIERS[0].y - TIERS[0].thickness, draw: () => drawTierLevel(0) },
+          { y: TIERS[1].y - TIERS[1].thickness, draw: () => drawTierLevel(1) },
+          { y: TIERS[2].y - TIERS[2].thickness, draw: () => drawTierLevel(2) },
+          {
+            y: CROWN_Y_BOT,
+            draw: () => {
+              if (camera.posY < CROWN_Y_BOT) {
+                drawCrownFinialBeads("back");
+                drawTurbineFan();
+                drawCrownFinialBeads("front");
+                drawCrownDisc();
+              } else {
+                drawCrownDisc();
+                drawCrownFinialBeads("back");
+                drawTurbineFan();
+                drawCrownFinialBeads("front");
+              }
+            },
+          },
+        ];
 
-        // Order top tier (TIERS[2]), crown roof, and turbine fan strictly by vertical depth
-        // so the top-level axle is always behind front props, meets the crown underside cleanly,
-        // and is occluded by the top-tier disc whenever the camera is below y = 2.48.
-        if (camera.posY < CROWN_Y_TOP) {
-          // Back beads behind turbine/axle, front beads in front of turbine/axle,
-          // then crown disc occluding hidden underside elements from below.
-          drawCrownFinialBeads("back");
-          drawTurbineFan();
-          drawCrownFinialBeads("front");
-          drawCrownDisc();
-          drawTierLevel(2);
-        } else {
-          drawTierLevel(2);
-          drawCrownDisc();
-          drawCrownFinialBeads("back");
-          drawTurbineFan();
-          drawCrownFinialBeads("front");
-        }
+        // Draw all above-camera platforms first (top -> bottom), then all below-camera
+        // platforms (bottom -> top) so every axle always meets the underside center of
+        // the platform above it—even when the camera is just barely below that platform.
+        const aboveLevels = levels.filter((l) => l.y > camera.posY).sort((a, b) => b.y - a.y);
+        const belowLevels = levels.filter((l) => l.y <= camera.posY).sort((a, b) => a.y - b.y);
+        for (const lvl of aboveLevels) lvl.draw();
+        for (const lvl of belowLevels) lvl.draw();
 
         // 5. Front outer pillars & front candles
         for (const p of frontPillars) drawPillar(p.theta);
