@@ -2098,44 +2098,106 @@
         }
 
         // Hub & carved brass-capped top finial spire
-        const hubBase = project(0, FAN_Y - 0.12, 0);
-        const hubTop = project(0, FAN_Y + 0.14, 0);
+        // Project actual front/back points in camera space so the ellipses smoothly
+        // pass through zero height at eye level with zero sudden snap or pop.
+        const hubRadius = 0.18;
+        const hubBotY = FAN_Y - 0.12;
+        const hubTopY = FAN_Y + 0.14;
+        const crownTopY = 3.30;
+
+        const hubBase = project(0, hubBotY, 0);
+        const hubTop = project(0, hubTopY, 0);
         const finialMid = project(0, FAN_Y + 0.36, 0);
         const finialTip = project(0, FAN_Y + 0.72, 0);
-        const hubW = Math.max(8, hubBase.scale * 0.18);
+        const hubW = Math.max(8, hubBase.scale * hubRadius);
+
+        // Camera-space front & back points along world yaw-aligned Z axis
+        const fX = -camera.yawSin * hubRadius;
+        const fZ = camera.yawCos * hubRadius;
+        const botFront = project(fX, hubBotY, fZ);
+        const botBack = project(-fX, hubBotY, -fZ);
+        const topFront = project(fX, hubTopY, fZ);
+        const topBack = project(-fX, hubTopY, -fZ);
+
+        const hubBotRy = Math.abs(botFront.y - botBack.y) * 0.5;
+        const hubTopRy = Math.abs(topFront.y - topBack.y) * 0.5;
         const hubWarmth = sampleCandleWarmth(0, FAN_Y, 0);
 
-        // Hub cylinder
+        // Positive when looking down at the cap, negative when looking up at the underside
+        const showBotCap = botFront.y < botBack.y; // camera is below hub bottom
+        const showTopCap = topFront.y > topBack.y; // camera is above hub top
+
+        const drawFinial = () => {
+          ctx.beginPath();
+          ctx.moveTo(finialTip.x, finialTip.y);
+          ctx.lineTo(finialMid.x - hubW * 0.28, finialMid.y);
+          ctx.lineTo(hubTop.x - hubW * 0.46, hubTop.y);
+          ctx.lineTo(hubTop.x + hubW * 0.46, hubTop.y);
+          ctx.lineTo(finialMid.x + hubW * 0.28, finialMid.y);
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.52 + state.ambientWarmth * 0.38, hubWarmth * 0.45);
+          ctx.fill();
+
+          ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.45, hubWarmth * 0.6);
+          ctx.beginPath();
+          ctx.arc(finialMid.x, finialMid.y, hubW * 0.34, 0, Math.PI * 2);
+          ctx.fill();
+        };
+
         const hubGrad = ctx.createLinearGradient(hubBase.x - hubW, 0, hubBase.x + hubW, 0);
         hubGrad.addColorStop(0, shadeColor(PALETTE.walnutDark, 0.38, hubWarmth * 0.3));
         hubGrad.addColorStop(0.45, shadeColor(PALETTE.walnutLight, 0.62 + state.ambientWarmth * 0.35, hubWarmth * 0.55));
         hubGrad.addColorStop(1, shadeColor(PALETTE.walnutDark, 0.32, hubWarmth * 0.25));
+
+        // 1. If looking from below the hub bottom, draw finial behind the hub first
+        if (!showTopCap) {
+          drawFinial();
+        }
+
+        // 2. If looking from above the hub bottom, draw the axle behind the hub's curved lower lip
+        if (!showBotCap) {
+          drawSpindleSegment(crownTopY, hubBotY + 0.02);
+        }
+
+        // 3. Hub cylinder wall (rounded seamlessly at both ends with exact projected ellipses)
         ctx.fillStyle = hubGrad;
-        ctx.beginPath();
-        ctx.ellipse(hubBase.x, hubBase.y, hubW, hubW * 0.32, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (hubBotRy > 0.3) {
+          ctx.beginPath();
+          ctx.ellipse(hubBase.x, hubBase.y, hubW, hubBotRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (hubTopRy > 0.3) {
+          ctx.beginPath();
+          ctx.ellipse(hubTop.x, hubTop.y, hubW, hubTopRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillRect(hubBase.x - hubW, hubTop.y, hubW * 2, hubBase.y - hubTop.y);
-        ctx.beginPath();
-        ctx.ellipse(hubTop.x, hubTop.y, hubW, hubW * 0.32, 0, 0, Math.PI * 2);
-        ctx.fillStyle = shadeColor(PALETTE.birchMid, 0.55 + state.ambientWarmth * 0.32, hubWarmth * 0.45);
-        ctx.fill();
 
-        // Pointed turned spire finial
-        ctx.beginPath();
-        ctx.moveTo(finialTip.x, finialTip.y);
-        ctx.lineTo(finialMid.x - hubW * 0.28, finialMid.y);
-        ctx.lineTo(hubTop.x - hubW * 0.46, hubTop.y);
-        ctx.lineTo(hubTop.x + hubW * 0.46, hubTop.y);
-        ctx.lineTo(finialMid.x + hubW * 0.28, finialMid.y);
-        ctx.closePath();
-        ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.52 + state.ambientWarmth * 0.38, hubWarmth * 0.45);
-        ctx.fill();
+        // 4. Visible bottom cap (only grows smoothly from 0 px once camera dips below hubBotY)
+        if (showBotCap && hubBotRy > 0.2) {
+          ctx.beginPath();
+          ctx.ellipse(hubBase.x, hubBase.y, hubW, hubBotRy, 0, 0, Math.PI * 2);
+          ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.44 + state.ambientWarmth * 0.36, hubWarmth * 0.52);
+          ctx.fill();
 
-        // Gold finial ball
-        ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.45, hubWarmth * 0.6);
-        ctx.beginPath();
-        ctx.arc(finialMid.x, finialMid.y, hubW * 0.34, 0, Math.PI * 2);
-        ctx.fill();
+          // Brass axle socket collar right where the main spindle enters the hub
+          ctx.fillStyle = shadeColor(PALETTE.gold, 0.56 + state.ambientWarmth * 0.4, hubWarmth * 0.55);
+          ctx.beginPath();
+          ctx.ellipse(hubBase.x, hubBase.y, hubW * 0.36, Math.max(0.8, hubBotRy * 0.38), 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Draw the upper axle visibly seated into the bottom brass collar
+          drawSpindleSegment(crownTopY, hubBotY);
+        }
+
+        // 5. Visible top cap (only grows smoothly from 0 px once camera rises above hubTopY)
+        if (showTopCap && hubTopRy > 0.2) {
+          ctx.beginPath();
+          ctx.ellipse(hubTop.x, hubTop.y, hubW, hubTopRy, 0, 0, Math.PI * 2);
+          ctx.fillStyle = shadeColor(PALETTE.birchMid, 0.52 + state.ambientWarmth * 0.34, hubWarmth * 0.46);
+          ctx.fill();
+          drawFinial();
+        }
 
         // Front half of blades
         for (const b of blades) {
@@ -2526,11 +2588,13 @@
 
         // 3. Lower spindle + 3 rotating tiers (each with back/front sorted figures)
         // Properly order disc vs. objects depending on whether camera looks down or up at the tier.
+        const CROWN_Y_BOT = 3.225;
+        const CROWN_Y_TOP = 3.30;
         drawSpindleSegment(0.24, TIERS[0].y);
         for (let tIdx = 0; tIdx < TIERS.length; tIdx++) {
           const tier = TIERS[tIdx];
           const viewingTierFromBelow = camera.posY < tier.y;
-          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : FAN_Y;
+          const nextY = tIdx < TIERS.length - 1 ? TIERS[tIdx + 1].y : CROWN_Y_BOT;
 
           const props = tierProps[tier.kind].map((prop) => {
             const a = prop.angle + state.angle;
@@ -2555,12 +2619,13 @@
           }
         }
 
-        // 4. Upper scalloped crown ring & turbine fan wheel
-        // When viewing from below the crown cover plane (yTop = 3.30), draw the
-        // turbine fan first so the solid crown ring cleanly blocks the hub/rear blades.
-        if (camera.posY < 3.30) {
+        // 4. Upper scalloped crown ring, split axle, & turbine fan wheel
+        // drawTurbineFan() now renders the crown->hub axle segment in exact order
+        // relative to the hub bottom cap and brass socket collar.
+        if (camera.posY < CROWN_Y_TOP) {
           drawTurbineFan();
           drawCrownRing();
+          drawSpindleSegment(TIERS[TIERS.length - 1].y, CROWN_Y_BOT);
         } else {
           drawCrownRing();
           drawTurbineFan();
