@@ -2144,20 +2144,100 @@
         const showTopCap = topFront.y > topBack.y; // camera is above hub top
 
         const drawFinial = () => {
+          const sides = 6;
+          const baseR = hubRadius * 0.46;
+          const midR = hubRadius * 0.28;
+          const baseY = hubTopY;
+          const midY = FAN_Y + 0.36;
+
+          // Build visible front-facing carved facets rotated by state.angle so the
+          // finial spire unmistakably spins in sync with the axle and turbine blades.
+          const facets = [];
+          for (let i = 0; i < sides; i++) {
+            const a0 = (i / sides) * Math.PI * 2 + state.angle;
+            const a1 = ((i + 1) / sides) * Math.PI * 2 + state.angle;
+            const am = (a0 + a1) * 0.5;
+            const cam = toCamXZ(Math.cos(am), Math.sin(am));
+            if (cam.z > -0.18) {
+              facets.push({ i, a0, a1, am, camX: cam.x, camZ: cam.z });
+            }
+          }
+          facets.sort((a, b) => a.camZ - b.camZ);
+
+          // Lower tapered hexagonal shaft (hub top -> gold bead)
+          for (const f of facets) {
+            const p0 = project(Math.cos(f.a0) * baseR, baseY, Math.sin(f.a0) * baseR);
+            const p1 = project(Math.cos(f.a1) * baseR, baseY, Math.sin(f.a1) * baseR);
+            const m1 = project(Math.cos(f.a1) * midR, midY, Math.sin(f.a1) * midR);
+            const m0 = project(Math.cos(f.a0) * midR, midY, Math.sin(f.a0) * midR);
+            const shade = 0.34 + Math.max(0, f.camZ) * 0.44 + f.camX * 0.14;
+            const alt = f.i % 2 === 0 ? 1.06 : 0.88;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.lineTo(m1.x, m1.y);
+            ctx.lineTo(m0.x, m0.y);
+            ctx.closePath();
+            ctx.fillStyle = shadeColor(PALETTE.walnutLight, shade * alt + state.ambientWarmth * 0.25, hubWarmth * 0.48);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(44, 22, 10, 0.24)";
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+
+          // Upper carved hexagonal spire cone (gold bead -> finial tip)
+          for (const f of facets) {
+            const m0 = project(Math.cos(f.a0) * midR, midY, Math.sin(f.a0) * midR);
+            const m1 = project(Math.cos(f.a1) * midR, midY, Math.sin(f.a1) * midR);
+            const shade = 0.38 + Math.max(0, f.camZ) * 0.46 + f.camX * 0.16;
+            const alt = f.i % 2 === 0 ? 1.08 : 0.86;
+            ctx.beginPath();
+            ctx.moveTo(finialTip.x, finialTip.y);
+            ctx.lineTo(m0.x, m0.y);
+            ctx.lineTo(m1.x, m1.y);
+            ctx.closePath();
+            ctx.fillStyle = shadeColor(PALETTE.walnutLight, shade * alt + state.ambientWarmth * 0.26, hubWarmth * 0.5);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(44, 22, 10, 0.22)";
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+
+          // Gold finial bead with rotating painted crimson/brass meridian flutes
+          const beadR = hubW * 0.34;
+          ctx.fillStyle = shadeColor(PALETTE.gold, 0.58 + state.ambientWarmth * 0.44, hubWarmth * 0.58);
           ctx.beginPath();
-          ctx.moveTo(finialTip.x, finialTip.y);
-          ctx.lineTo(finialMid.x - hubW * 0.28, finialMid.y);
-          ctx.lineTo(hubTop.x - hubW * 0.46, hubTop.y);
-          ctx.lineTo(hubTop.x + hubW * 0.46, hubTop.y);
-          ctx.lineTo(finialMid.x + hubW * 0.28, finialMid.y);
-          ctx.closePath();
-          ctx.fillStyle = shadeColor(PALETTE.walnutLight, 0.52 + state.ambientWarmth * 0.38, hubWarmth * 0.45);
+          ctx.arc(finialMid.x, finialMid.y, beadR, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.fillStyle = shadeColor(PALETTE.gold, 0.62 + state.ambientWarmth * 0.45, hubWarmth * 0.6);
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(finialMid.x, finialMid.y, hubW * 0.34, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.arc(finialMid.x, finialMid.y, beadR, 0, Math.PI * 2);
+          ctx.clip();
+          const beadWorldR = hubRadius * 0.34;
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + state.angle;
+            const cam = toCamXZ(Math.cos(a), Math.sin(a));
+            if (cam.z <= -0.1) continue;
+            ctx.beginPath();
+            const steps = 8;
+            for (let s = 0; s <= steps; s++) {
+              const phi = -Math.PI * 0.46 + (s / steps) * Math.PI * 0.92;
+              const rr = Math.cos(phi) * beadWorldR;
+              const yy = midY + Math.sin(phi) * beadWorldR;
+              const pt = project(Math.cos(a) * rr, yy, Math.sin(a) * rr);
+              if (s === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.strokeStyle =
+              i % 2 === 0
+                ? shadeColor(PALETTE.crimson, 0.5 + cam.z * 0.42, hubWarmth * 0.45, 0.72)
+                : `rgba(255, 244, 200, ${0.22 + cam.z * 0.45})`;
+            ctx.lineWidth = Math.max(1.1, beadR * 0.14);
+            ctx.lineCap = "round";
+            ctx.stroke();
+          }
+          ctx.restore();
         };
 
         const hubGrad = ctx.createLinearGradient(hubBase.x - hubW, 0, hubBase.x + hubW, 0);
