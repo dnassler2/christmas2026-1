@@ -914,7 +914,7 @@
         mode: "pyramid", // "pyramid" | "chimes"
         time: 0,
         angle: 0.2,
-        omega: 1.35, // Start gently spinning so the scene feels alive immediately
+        omega: -1.35, // Matches physically accurate spin direction for default +35° blade pitch
         bladePitchDeg: 35,
         draft: 0.15,
         paused: false,
@@ -1422,7 +1422,9 @@
           softNoise(t * 1.45) * 0.16 * (0.14 + windSpeed * 2.1);
 
         const inertia = 2.85;
-        const torqueDrive = totalHeat * 0.46 * pitchFactor * plumeAlignment;
+        // Negative sign matches blade geometry: for +pitch, the +tan edge is higher,
+        // so rising heat (+Y) hits the underside and deflects the blade toward -tan.
+        const torqueDrive = -totalHeat * 0.46 * pitchFactor * plumeAlignment;
 
         // Viscous + quadratic air drag + tiny wooden pivot Coulomb friction
         const viscousDrag = 0.78 * state.omega;
