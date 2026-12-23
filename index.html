@@ -394,10 +394,88 @@
     .paused-badge.visible {
       opacity: 1;
     }
+
+    /* Subtle top-left mode switcher matching glassmorphic HUD */
+    .mode-switcher {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      z-index: 20;
+      display: inline-flex;
+      padding: 3px;
+      gap: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--panel-highlight);
+    }
+
+    .mode-btn {
+      padding: 6px 12px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .mode-btn:hover {
+      color: var(--text-main);
+    }
+
+    .mode-btn.active {
+      background: rgba(232, 164, 75, 0.26);
+      color: #ffefd2;
+      box-shadow: inset 0 0 0 1px rgba(246, 190, 104, 0.42);
+    }
+
+    .paused-badge {
+      top: 62px !important;
+    }
+
+    .chime-candles-row {
+      display: none;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .chime-candles-row.visible {
+      display: grid;
+    }
+
+    .candle-chip {
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid rgba(245, 204, 138, 0.16);
+      background: rgba(255, 224, 178, 0.05);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .candle-chip.lit {
+      background: rgba(232, 164, 75, 0.22);
+      border-color: rgba(246, 190, 104, 0.48);
+      color: #ffefd2;
+    }
   </style>
 </head>
 <body>
   <canvas id="scene"></canvas>
+
+  <div class="mode-switcher" role="tablist" aria-label="Simulation Mode">
+    <button id="modePyramidBtn" class="mode-btn active" role="tab" aria-selected="true">Pyramid</button>
+    <button id="modeChimesBtn" class="mode-btn" role="tab" aria-selected="false">Angel Chimes</button>
+  </div>
 
   <div id="pausedBadge" class="paused-badge">Paused</div>
 
@@ -414,8 +492,8 @@
 
   <aside id="hudPanel" class="hud-panel collapsed" aria-label="Pyramid Controls">
     <div class="panel-header">
-      <div class="panel-title">Weihnachtspyramide</div>
-      <div class="panel-sub">Erzgebirge Simulation</div>
+      <div id="panelTitle" class="panel-title">Weihnachtspyramide</div>
+      <div id="panelSub" class="panel-sub">Erzgebirge Simulation</div>
     </div>
 
     <div class="metrics-row">
@@ -431,6 +509,13 @@
         <div id="metricDir" class="metric-val">CW</div>
         <div class="metric-lbl">Spin</div>
       </div>
+    </div>
+
+    <div id="chimeCandlesRow" class="chime-candles-row" aria-label="Chime Candles">
+      <button class="candle-chip lit" data-chime-candle="0">C1</button>
+      <button class="candle-chip lit" data-chime-candle="1">C2</button>
+      <button class="candle-chip lit" data-chime-candle="2">C3</button>
+      <button class="candle-chip lit" data-chime-candle="3">C4</button>
     </div>
 
     <div class="btn-row">
@@ -509,7 +594,7 @@
     </div>
 
     <div class="toggle-row">
-      <label for="soundToggle">Wooden Creak &amp; Crackle</label>
+      <label id="soundLabel" for="soundToggle">Wooden Creak &amp; Crackle</label>
       <label class="switch">
         <input id="soundToggle" type="checkbox" />
         <span class="slider-pill"></span>
@@ -826,6 +911,7 @@
       ];
 
       const state = {
+        mode: "pyramid", // "pyramid" | "chimes"
         time: 0,
         angle: 0.2,
         omega: 1.35, // Start gently spinning so the scene feels alive immediately
@@ -843,6 +929,84 @@
         smoke: [],
         bokeh: [],
       };
+
+      /* =====================================================================
+       * Angel Chimes (Engelspiel / Änglaspel) Dedicated State
+       * ===================================================================== */
+      const CHIME_NUM_CANDLES = 4;
+      const CHIME_CANDLE_R = 0.50;
+      const CHIME_BASE_Y = 0.14;
+      const CHIME_FAN_Y = 3.42;
+      const CHIME_FAN_R = 0.86;
+      const CHIME_RING_Y = 2.66;
+      const CHIME_BELL_R = 0.96;
+      const CHIME_BELL_Y = 1.98;
+      const CHIME_NUM_ANGELS = 3; // Carousel figures (Santa sleigh + reindeer alternating)
+      const CHIME_NUM_BELLS = 2;
+
+      const chimes = {
+        angle: 0.45,
+        prevAngle: 0.45,
+        omega: 1.55,
+        ambientWarmth: 1,
+        hoveredCandle: -1,
+        candles: [],
+        bells: [],
+        angels: [],
+        smoke: [],
+      };
+
+      // 4 symmetric tall slim chime tapers placed at 45°, 135°, 225°, 315°
+      for (let i = 0; i < CHIME_NUM_CANDLES; i++) {
+        const theta = (i / CHIME_NUM_CANDLES) * Math.PI * 2 + Math.PI / 4;
+        chimes.candles.push({
+          index: i,
+          theta,
+          x: Math.cos(theta) * CHIME_CANDLE_R,
+          z: Math.sin(theta) * CHIME_CANDLE_R,
+          baseY: CHIME_BASE_Y + 0.08,
+          height: 1.02 + (i % 2 === 0 ? 0.04 : 0),
+          lit: true,
+          intensity: 1,
+          flicker: 1,
+          stretch: 1,
+          phase: i * 2.1 + 0.6,
+          swayX: 0,
+          swayZ: 0,
+          midSwayX: 0,
+          midSwayZ: 0,
+          swayVelX: 0,
+          swayVelZ: 0,
+          localWindX: 0,
+          localWindZ: 0,
+          gustPulse: 0,
+          screenTip: { x: 0, y: 0, r: 22 },
+          emberGlow: 0,
+        });
+      }
+
+      // 2 fixed hanging brass bells on curved arms at left/right (0° and 180°)
+      for (let i = 0; i < CHIME_NUM_BELLS; i++) {
+        chimes.bells.push({
+          index: i,
+          angle: i * Math.PI, // symmetric left & right
+          swing: 0,
+          swingVel: 0,
+          ringPulse: 0,
+          pitchHz: i === 0 ? 2093.0 : 2637.0, // C7 & E7 delicate crystalline chime interval
+        });
+      }
+
+      // 3 hanging stamped-brass cut-out angel figures with trailing striker arms
+      for (let i = 0; i < CHIME_NUM_ANGELS; i++) {
+        chimes.angels.push({
+          index: i,
+          baseAngle: (i / CHIME_NUM_ANGELS) * Math.PI * 2,
+          sway: 0,
+          swayVel: 0,
+          strikeKick: 0,
+        });
+      }
 
       // Initialize 6 symmetric candles around the hexagonal base
       for (let i = 0; i < NUM_CANDLES; i++) {
@@ -1028,18 +1192,54 @@
         src.start(now);
       }
 
+      function playChimeBell(bellIndex, speedRatio = 0.6) {
+        if (!audio.initialized || !state.soundEnabled || !audio.ctx) return;
+        if (audio.ctx.state === "suspended") return;
+        const now = audio.ctx.currentTime;
+        const bell = chimes.bells[bellIndex % chimes.bells.length];
+        const f0 = bell ? bell.pitchHz : 2093;
+        const vel = Math.max(0.28, Math.min(1.0, 0.38 + speedRatio * 0.62));
+
+        // Authentic delicate metallic bell partials (fundamental + harmonic shimmer)
+        const partials = [
+          { ratio: 1.0, amp: 0.18 * vel, decay: 2.35, type: "sine" },
+          { ratio: 2.0, amp: 0.08 * vel, decay: 1.45, type: "sine" },
+          { ratio: 2.756, amp: 0.045 * vel, decay: 0.95, type: "triangle" },
+          { ratio: 4.07, amp: 0.025 * vel, decay: 0.55, type: "sine" },
+        ];
+        for (const pt of partials) {
+          const osc = audio.ctx.createOscillator();
+          const gain = audio.ctx.createGain();
+          osc.type = pt.type;
+          osc.frequency.setValueAtTime(f0 * pt.ratio, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(pt.amp, now + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + pt.decay);
+          osc.connect(gain);
+          gain.connect(audio.master);
+          osc.start(now);
+          osc.stop(now + pt.decay + 0.05);
+        }
+      }
+
       function updateAudio(dt, litHeat) {
         if (!audio.initialized || !audio.ctx) return;
         const now = audio.ctx.currentTime;
-        const targetMaster = state.soundEnabled && !state.paused ? 0.75 : 0;
+        const targetMaster = state.soundEnabled && !state.paused ? 0.78 : 0;
         audio.master.gain.setTargetAtTime(targetMaster, now, 0.12);
 
-        const speedRatio = Math.min(1, Math.abs(state.omega) / 3.0);
+        const maxCandles = state.mode === "chimes" ? CHIME_NUM_CANDLES : NUM_CANDLES;
         if (audio.crackleGain) {
-          audio.crackleGain.gain.setTargetAtTime(0.04 + (litHeat / NUM_CANDLES) * 0.16, now, 0.25);
+          audio.crackleGain.gain.setTargetAtTime(
+            0.03 + (litHeat / maxCandles) * (state.mode === "chimes" ? 0.1 : 0.16),
+            now,
+            0.25
+          );
         }
 
-        if (state.soundEnabled && !state.paused && Math.abs(state.omega) > 0.22) {
+        // Only play wooden bearing creaks in Pyramid mode (Angel Chimes rings on bell strikes)
+        if (state.mode === "pyramid" && state.soundEnabled && !state.paused && Math.abs(state.omega) > 0.22) {
+          const speedRatio = Math.min(1, Math.abs(state.omega) / 3.0);
           audio.creakTimer -= dt;
           if (audio.creakTimer <= 0) {
             playWoodCreak(speedRatio);
@@ -2776,8 +2976,969 @@
       }
 
       /* =====================================================================
+       * Angel Chimes Simulation Step & Renderer
+       * ===================================================================== */
+      function spawnChimeSmoke(candle, count = 1) {
+        for (let i = 0; i < count; i++) {
+          chimes.smoke.push({
+            x: candle.x + (Math.random() - 0.5) * 0.04,
+            y: candle.baseY + candle.height + 0.08,
+            z: candle.z + (Math.random() - 0.5) * 0.04,
+            vx: state.wind.x * 0.4 + (Math.random() - 0.5) * 0.08,
+            vy: 0.36 + Math.random() * 0.22,
+            vz: state.wind.z * 0.4 + (Math.random() - 0.5) * 0.06,
+            life: 0,
+            maxLife: 1.4 + Math.random() * 1.1,
+            size: 0.045 + Math.random() * 0.04,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+
+      function stepChimes(dt) {
+        state.time += dt;
+        const t = state.time;
+
+        // Shared fluctuating room wind field
+        const windAngle =
+          t * 0.16 +
+          Math.sin(t * 0.27 + 0.8) * 1.35 +
+          Math.sin(t * 0.11 + 2.6) * 0.9;
+        const gustWave = Math.max(
+          0,
+          Math.pow(0.5 + 0.5 * Math.sin(t * 0.38 + Math.sin(t * 0.19) * 1.4), 2.1)
+        );
+        const gustBurst = Math.pow(
+          Math.max(0, Math.sin(t * 0.62 + Math.sin(t * 0.23) * 1.8)),
+          4.5
+        );
+        const eddy = 0.72 + 0.28 * softNoise(t * 0.95 + 3.2);
+        const baseWind = state.draft * 1.02;
+        const windSpeed =
+          baseWind * (0.28 + 0.95 * gustWave + 1.1 * gustBurst) * eddy +
+          (state.draft > 0.01 ? 0.04 * (0.5 + 0.5 * softNoise(t * 1.25)) : 0);
+
+        state.wind.angle = windAngle;
+        state.wind.gust = Math.min(1.6, gustWave + gustBurst * 0.9);
+        state.wind.speed = windSpeed;
+        state.wind.x = Math.cos(windAngle) * windSpeed;
+        state.wind.z = Math.sin(windAngle) * windSpeed;
+
+        let totalHeat = 0;
+        for (const c of chimes.candles) {
+          const target = c.lit ? 1 : 0;
+          c.intensity += (target - c.intensity) * Math.min(1, dt * (c.lit ? 4.4 : 6.0));
+          if (c.emberGlow > 0) c.emberGlow = Math.max(0, c.emberGlow - dt * 0.45);
+
+          const windProj = c.x * Math.cos(windAngle) + c.z * Math.sin(windAngle);
+          const sweepPhase = t * 1.45 - windProj * 0.9;
+          const localGust = 0.52 + 0.52 * Math.sin(sweepPhase) + 0.26 * softNoise(t * 2.6 + c.phase);
+          const localMag = Math.max(0, windSpeed * localGust);
+          const localDir = windAngle + softNoise(t * 1.25 + c.phase * 1.7) * 0.45;
+          c.localWindX = Math.cos(localDir) * localMag;
+          c.localWindZ = Math.sin(localDir) * localMag;
+          c.gustPulse = Math.min(2.0, localMag * 2.3 + gustBurst * 0.5);
+
+          const baseFlicker =
+            0.94 + 0.07 * softNoise(t * 5.2 + c.phase) + 0.045 * softNoise(t * 13.7 + c.phase * 2.1);
+          const flutter = (0.06 + localMag * 0.58) * softNoise(t * 19.5 + c.phase * 3.1);
+          const flareDip = gustBurst * state.draft * 0.44 * Math.sin(t * 14.2 + c.phase * 1.9);
+          c.flicker = Math.max(0.45, Math.min(1.45, baseFlicker + flutter + flareDip));
+
+          const lean = Math.hypot(c.swayX, c.swayZ);
+          const targetStretch = Math.max(0.68, Math.min(1.38, 1.0 + 0.09 * softNoise(t * 4.1 + c.phase) - lean * 0.16 + Math.abs(flutter) * 0.3));
+          c.stretch += (targetStretch - c.stretch) * Math.min(1, dt * 12);
+
+          const targetSwayX = c.localWindX * 2.0 + (0.075 + localMag * 0.26) * softNoise(t * 7.4 + c.phase);
+          const targetSwayZ = c.localWindZ * 2.0 + (0.05 + localMag * 0.2) * softNoise(t * 6.3 + c.phase * 1.8);
+          c.swayVelX += ((targetSwayX - c.swayX) * 68 - c.swayVelX * 7.8) * dt;
+          c.swayVelZ += ((targetSwayZ - c.swayZ) * 68 - c.swayVelZ * 7.8) * dt;
+          c.swayX = Math.max(-1.25, Math.min(1.25, c.swayX + c.swayVelX * dt));
+          c.swayZ = Math.max(-1.25, Math.min(1.25, c.swayZ + c.swayVelZ * dt));
+          c.midSwayX += (c.swayX * 0.4 - c.midSwayX) * Math.min(1, dt * 15);
+          c.midSwayZ += (c.swayZ * 0.4 - c.midSwayZ) * Math.min(1, dt * 15);
+
+          totalHeat += c.intensity * c.flicker;
+          if (!c.lit && c.emberGlow > 0.08 && Math.random() < dt * 11 * c.emberGlow) {
+            spawnChimeSmoke(c, 1);
+          }
+        }
+
+        const targetWarmth = Math.min(1, totalHeat / 3.5);
+        chimes.ambientWarmth += (targetWarmth - chimes.ambientWarmth) * Math.min(1, dt * 3.2);
+        state.ambientWarmth = chimes.ambientWarmth;
+
+        // Lightweight stamped-brass carousel rotational physics
+        const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
+        const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
+        const updraftWave = 0.72 + 0.28 * softNoise(t * 0.25 + 0.4);
+        const plumeAlignment = Math.max(0.32, (1 - windSpeed * 0.52) * updraftWave);
+        const turbulence = softNoise(t * 1.6) * 0.14 * (0.12 + windSpeed * 1.9);
+
+        const inertia = 1.65;
+        const torqueDrive = totalHeat * 0.58 * pitchFactor * plumeAlignment;
+        const viscousDrag = 0.64 * chimes.omega;
+        const quadDrag = 0.22 * Math.abs(chimes.omega) * chimes.omega;
+        const coulomb = Math.abs(chimes.omega) > 0.008 ? 0.06 * Math.sign(chimes.omega) : 0;
+
+        chimes.omega += ((torqueDrive - viscousDrag - quadDrag - coulomb + turbulence * 0.28) / inertia) * dt;
+        if (Math.abs(torqueDrive) < 0.03 && Math.abs(chimes.omega) < 0.01) {
+          chimes.omega *= Math.max(0, 1 - dt * 5);
+        }
+
+        chimes.prevAngle = chimes.angle;
+        chimes.angle += chimes.omega * dt;
+
+        // Check if any rotating angel's striker crosses a hanging bell
+        const twoPi = Math.PI * 2;
+        const normMod = (a) => ((a % twoPi) + twoPi) % twoPi;
+        const speedRatio = Math.min(1, Math.abs(chimes.omega) / 2.8);
+
+        for (const angel of chimes.angels) {
+          // Gentle centrifugal/draft sway on suspended angels
+          const targetSway = Math.min(0.22, Math.abs(chimes.omega) * 0.06) * Math.sign(chimes.omega || 1);
+          angel.swayVel += ((targetSway - angel.sway) * 26 - angel.swayVel * 4.5) * dt;
+          angel.sway += angel.swayVel * dt;
+          if (angel.strikeKick > 0) angel.strikeKick = Math.max(0, angel.strikeKick - dt * 4.2);
+
+          const prevA = normMod(chimes.prevAngle + angel.baseAngle - 0.18);
+          const currA = normMod(chimes.angle + angel.baseAngle - 0.18);
+
+          for (const bell of chimes.bells) {
+            const bA = normMod(bell.angle);
+            let crossed = false;
+            if (chimes.omega > 0.08) {
+              crossed = prevA < currA ? (bA > prevA && bA <= currA) : (bA > prevA || bA <= currA);
+            } else if (chimes.omega < -0.08) {
+              crossed = currA < prevA ? (bA >= currA && bA < prevA) : (bA >= currA || bA < prevA);
+            }
+            if (crossed) {
+              bell.swingVel += (chimes.omega >= 0 ? 1 : -1) * (1.8 + speedRatio * 2.2);
+              bell.ringPulse = 1.0;
+              angel.strikeKick = 1.0;
+              playChimeBell(bell.index, speedRatio);
+            }
+          }
+        }
+
+        // Bell pendulum decay & visual chime pulse
+        for (const bell of chimes.bells) {
+          bell.swingVel += (-34 * bell.swing - 2.6 * bell.swingVel) * dt;
+          bell.swing += bell.swingVel * dt;
+          if (bell.ringPulse > 0) bell.ringPulse = Math.max(0, bell.ringPulse - dt * 1.15);
+        }
+
+        // Extinguished smoke wisps
+        for (let i = chimes.smoke.length - 1; i >= 0; i--) {
+          const s = chimes.smoke[i];
+          s.life += dt;
+          if (s.life >= s.maxLife) {
+            chimes.smoke.splice(i, 1);
+            continue;
+          }
+          s.x += (s.vx + state.wind.x * 0.8 + Math.sin(t * 3.1 + s.phase) * 0.12) * dt;
+          s.y += s.vy * dt;
+          s.z += (s.vz + state.wind.z * 0.8 + Math.cos(t * 2.5 + s.phase) * 0.09) * dt;
+          s.size += dt * 0.055;
+        }
+
+        updateAudio(dt, totalHeat);
+      }
+
+      const BRASS_BRIGHT = [242, 206, 122];
+      const BRASS_MID = [196, 150, 66];
+      const BRASS_DARK = [110, 76, 26];
+
+      function sampleChimeWarmth(x, y, z) {
+        let w = 0;
+        for (const c of chimes.candles) {
+          if (c.intensity < 0.01) continue;
+          const fy = c.baseY + c.height + 0.1;
+          const d2 = (x - c.x) ** 2 + (y - fy) ** 2 * 0.72 + (z - c.z) ** 2 + 0.5;
+          w += (c.intensity * c.flicker * 0.78) / d2;
+        }
+        return Math.min(1.4, w);
+      }
+
+      /**
+       * Cozy warm amber wall backdrop, blurred evergreen pine garland, and glossy
+       * wood tabletop reflection inspired by the classic brass chime photograph.
+       */
+      function drawChimeBackground() {
+        const w = chimes.ambientWarmth;
+        const cx = viewW * 0.5;
+        const cy = viewH * 0.54;
+
+        // Warm softly lit taupe/amber wall gradient with moody outer vignette
+        const bg = ctx.createRadialGradient(cx, cy, viewH * 0.04, cx, cy, Math.max(viewW, viewH) * 0.72);
+        if (w > 0.01) {
+          bg.addColorStop(0, shadeColor([154, 118, 86], 0.42 + w * 0.58, w * 0.25));
+          bg.addColorStop(0.28, shadeColor([104, 78, 56], 0.42 + w * 0.46, w * 0.12));
+          bg.addColorStop(0.62, shadeColor([48, 36, 28], 0.46 + w * 0.32, w * 0.04));
+          bg.addColorStop(1, "#0b0807");
+        } else {
+          bg.addColorStop(0, "#242022");
+          bg.addColorStop(0.5, "#110e10");
+          bg.addColorStop(1, "#060506");
+        }
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Tabletop horizon right behind the brass base dish
+        const tableCenter = project(0, 0, 0);
+        const tableBack = project(0, 0, -2.2);
+        const tableY = Math.max(tableBack.y, viewH * 0.68);
+
+        // Soft out-of-focus dark evergreen pine garland running horizontally behind the base
+        ctx.save();
+        ctx.globalAlpha = 0.55 + w * 0.22;
+        const garlandY = tableY - 4;
+        for (let x = -20; x <= viewW + 20; x += 26) {
+          const wave = Math.sin(x * 0.018) * 6;
+          const gy = garlandY + wave;
+          const grad = ctx.createRadialGradient(x, gy, 4, x, gy, 42);
+          grad.addColorStop(0, `rgba(20, 26, 16, 0.92)`);
+          grad.addColorStop(0.65, `rgba(18, 22, 13, 0.48)`);
+          grad.addColorStop(1, "rgba(18, 22, 13, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, gy, 42, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Delicate dark needle wisps peaking upward from the garland
+          ctx.strokeStyle = `rgba(26, 34, 18, ${0.42 + w * 0.16})`;
+          ctx.lineWidth = 1.4;
+          for (let n = 0; n < 4; n++) {
+            const ang = -Math.PI * 0.88 + n * 0.58 + Math.sin(x * 0.09 + n) * 0.18;
+            const len = 18 + ((x * 7 + n * 13) % 18);
+            ctx.beginPath();
+            ctx.moveTo(x, gy);
+            ctx.lineTo(x + Math.cos(ang) * len, gy + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Warm dark polished wood tabletop
+        const tableGrad = ctx.createLinearGradient(0, tableY, 0, viewH);
+        tableGrad.addColorStop(0, shadeColor([54, 34, 18], 0.44 + w * 0.48, w * 0.16));
+        tableGrad.addColorStop(0.55, shadeColor([38, 22, 12], 0.36 + w * 0.34, w * 0.08));
+        tableGrad.addColorStop(1, "#0d0805");
+        ctx.fillStyle = tableGrad;
+        ctx.fillRect(0, tableY, viewW, viewH - tableY);
+
+        // Soft glossy vertical candlelight reflections stretching across the tabletop
+        if (w > 0.03) {
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          for (const c of chimes.candles) {
+            if (c.intensity < 0.05) continue;
+            const bp = project(c.x, 0, c.z);
+            const rx = Math.max(18, bp.scale * 0.36);
+            const ry = Math.max(48, (viewH - tableY) * 0.85);
+            const refG = ctx.createRadialGradient(bp.x, tableY + ry * 0.46, 2, bp.x, tableY + ry * 0.46, ry * 0.65);
+            refG.addColorStop(0, `rgba(255, 190, 92, ${0.18 * c.intensity * c.flicker})`);
+            refG.addColorStop(0.55, `rgba(218, 128, 42, ${0.07 * c.intensity})`);
+            refG.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.save();
+            ctx.translate(bp.x, tableY + ry * 0.46);
+            ctx.scale(rx / (ry * 0.65), 1);
+            ctx.fillStyle = refG;
+            ctx.beginPath();
+            ctx.arc(0, 0, ry * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        // Ground contact shadow right beneath the circular brass dish
+        const baseShadowR = tableCenter.scale * 1.18;
+        ctx.save();
+        ctx.translate(tableCenter.x, tableCenter.y + 5);
+        ctx.scale(1, 0.22);
+        const sg = ctx.createRadialGradient(0, 0, baseShadowR * 0.18, 0, 0, baseShadowR);
+        sg.addColorStop(0, "rgba(0, 0, 0, 0.72)");
+        sg.addColorStop(0.7, "rgba(0, 0, 0, 0.28)");
+        sg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(0, 0, baseShadowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      /**
+       * Draws a horizontal upturned saucer/gong brass chime bell mounted on a sleek
+       * curved brass arm sweeping outward from behind the center star medallion.
+       */
+      function drawChimeBell(bell) {
+        const bx = Math.cos(bell.angle) * CHIME_BELL_R;
+        const bz = Math.sin(bell.angle) * CHIME_BELL_R;
+        const armBase = project(0, 1.56, 0);
+        const armElbow = project(bx * 0.78, 1.62, bz * 0.78);
+        const bellCenter = project(bx, CHIME_BELL_Y, bz);
+        const w = sampleChimeWarmth(bx, CHIME_BELL_Y, bz);
+        const s = bellCenter.scale;
+
+        // Sleek swept brass support arm cradling the horizontal gong bell
+        ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.56 + chimes.ambientWarmth * 0.42, w * 0.62);
+        ctx.lineWidth = Math.max(2.6, s * 0.044);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(armBase.x, armBase.y);
+        ctx.quadraticCurveTo(armElbow.x, armElbow.y + s * 0.04, bellCenter.x, bellCenter.y + s * 0.08);
+        ctx.stroke();
+
+        // Subtle dark lower edge contour for metallic definition
+        ctx.strokeStyle = shadeColor(BRASS_DARK, 0.55, w * 0.3, 0.75);
+        ctx.lineWidth = Math.max(1, s * 0.015);
+        ctx.beginPath();
+        ctx.moveTo(armBase.x, armBase.y + 1.5);
+        ctx.quadraticCurveTo(armElbow.x, armElbow.y + s * 0.045 + 1.5, bellCenter.x, bellCenter.y + s * 0.085 + 1.5);
+        ctx.stroke();
+
+        // Horizontal saucer/dome brass chime bell (subtly tilts when struck)
+        ctx.save();
+        ctx.translate(bellCenter.x, bellCenter.y);
+        ctx.rotate(bell.swing * 0.14);
+
+        const rw = s * 0.25;
+        const rh = Math.max(4, rw * Math.max(0.24, Math.abs(camera.pitchSin) * 1.15));
+        const domeH = s * 0.085;
+
+        // Dark underside lip
+        ctx.fillStyle = shadeColor(BRASS_DARK, 0.46 + chimes.ambientWarmth * 0.32, w * 0.35);
+        ctx.beginPath();
+        ctx.ellipse(0, domeH * 0.42, rw * 0.96, rh * 0.96, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Polished dome cap
+        const domeGrad = ctx.createLinearGradient(-rw, -domeH, rw, domeH);
+        domeGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.52 + chimes.ambientWarmth * 0.3, w * 0.4));
+        domeGrad.addColorStop(0.35, shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, w * 0.72));
+        domeGrad.addColorStop(0.68, shadeColor(BRASS_MID, 0.62 + chimes.ambientWarmth * 0.38, w * 0.52));
+        domeGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.48, w * 0.32));
+        ctx.fillStyle = domeGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rw, rh, 0, Math.PI, Math.PI * 2);
+        ctx.lineTo(rw, domeH * 0.35);
+        ctx.ellipse(0, domeH * 0.35, rw, rh * 0.78, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tiny bright top mounting finial bead
+        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.85 + chimes.ambientWarmth * 0.35, w * 0.8);
+        ctx.beginPath();
+        ctx.arc(0, -domeH * 0.38, Math.max(2, s * 0.028), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Soft glowing golden chime ripple when struck
+        if (bell.ringPulse > 0.02) {
+          const prog = 1 - bell.ringPulse;
+          const r = s * (0.2 + prog * 0.48);
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          ctx.strokeStyle = `rgba(255, 224, 138, ${bell.ringPulse * 0.52})`;
+          ctx.lineWidth = Math.max(1, 2.2 * bell.ringPulse);
+          ctx.beginPath();
+          ctx.ellipse(bellCenter.x, bellCenter.y, r, r * 0.42, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      /**
+       * Draws the large gleaming 3D 6-point Bethlehem star medallion in the center
+       * right between the slim taper flames.
+       */
+      function drawChimeCenterStar() {
+        const cy = 1.62;
+        const w = sampleChimeWarmth(0, cy, 0);
+        const outerR = 0.44;
+        const innerR = 0.145;
+        const halfThick = 0.095;
+
+        // Soft luminous golden flare radiating from the center star when candles burn
+        if (chimes.ambientWarmth > 0.08) {
+          const cp = project(0, cy, 0);
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          const gR = cp.scale * 0.88;
+          const gg = ctx.createRadialGradient(cp.x, cp.y, 0, cp.x, cp.y, gR);
+          gg.addColorStop(0, `rgba(255, 232, 162, ${0.46 * chimes.ambientWarmth})`);
+          gg.addColorStop(0.38, `rgba(255, 184, 78, ${0.22 * chimes.ambientWarmth})`);
+          gg.addColorStop(1, "rgba(255, 140, 40, 0)");
+          ctx.fillStyle = gg;
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, gR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const rimPts = [];
+        for (let i = 0; i < 12; i++) {
+          const rad = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / 6 + Math.PI / 2;
+          const u = Math.cos(a) * rad;
+          const v = Math.sin(a) * rad;
+          rimPts.push(project(u, cy + v, 0));
+        }
+        const apexFront = project(0, cy, halfThick);
+        const apexBack = project(0, cy, -halfThick);
+        const frontDot = toCamXZ(0, 1).z;
+        const nearApex = frontDot >= 0 ? apexFront : apexBack;
+
+        // Beveled metallic gold star facets
+        for (let i = 0; i < 12; i++) {
+          const p1 = rimPts[i];
+          const p2 = rimPts[(i + 1) % 12];
+          const bevel = i % 2 === 0 ? 1.18 : 0.72;
+          const light = 0.56 * bevel + chimes.ambientWarmth * 0.52;
+          ctx.beginPath();
+          ctx.moveTo(nearApex.x, nearApex.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.closePath();
+          ctx.fillStyle = shadeColor(BRASS_BRIGHT, light, w * 0.72);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(255, 246, 206, ${0.38 * chimes.ambientWarmth})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+
+      /**
+       * Draws the signature open-outline cut-out 5-point brass star topper above the turbine.
+       */
+      function drawChimeTopOutlineStar() {
+        const cy = 4.02;
+        const w = sampleChimeWarmth(0, cy, 0);
+        const outerR = 0.34;
+        const innerR = 0.13;
+        const scaleIn = 0.56;
+
+        const pt = (u, v) => {
+          // Spins gracefully with chimes.angle around the vertical axis
+          const tx = Math.cos(chimes.angle);
+          const tz = Math.sin(chimes.angle);
+          return project(tx * u, cy + v, tz * u);
+        };
+
+        const buildStar = (radScale) => {
+          const pts = [];
+          for (let i = 0; i < 10; i++) {
+            const rad = (i % 2 === 0 ? outerR : innerR) * radScale;
+            const a = (i * Math.PI) / 5 + Math.PI / 2;
+            pts.push(pt(Math.cos(a) * rad, Math.sin(a) * rad));
+          }
+          return pts;
+        };
+
+        const outer = buildStar(1.0);
+        const inner = buildStar(scaleIn);
+
+        ctx.save();
+        ctx.beginPath();
+        outer.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.closePath();
+        // Reverse inner path for clean hollow cut-out star center
+        for (let i = inner.length - 1; i >= 0; i--) {
+          if (i === inner.length - 1) ctx.moveTo(inner[i].x, inner[i].y);
+          else ctx.lineTo(inner[i].x, inner[i].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.42, w * 0.62);
+        ctx.fill("evenodd");
+        ctx.strokeStyle = shadeColor(BRASS_DARK, 0.52, w * 0.35, 0.72);
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      /**
+       * Draws a rotating cut-out stamped-brass Santa sleigh or prancing reindeer figure
+       * suspended from slender scroll arms with a long vertical striker wire reaching
+       * down to ring the horizontal gong bells below.
+       */
+      function drawChimeAngel(angel) {
+        const a = chimes.angle + angel.baseAngle;
+        const r = CHIME_BELL_R * 0.78;
+        const ax = Math.cos(a) * r;
+        const az = Math.sin(a) * r;
+        const tx = -Math.sin(a);
+        const tz = Math.cos(a);
+        const nx = Math.cos(a);
+        const nz = Math.sin(a);
+
+        const armHub = project(0, CHIME_RING_Y + 0.04, 0);
+        const armTip = project(ax, CHIME_RING_Y - 0.14, az);
+        const w = sampleChimeWarmth(ax, 2.55, az);
+        const frontDot = toCamXZ(nx, nz).z;
+
+        // Slender curved brass scroll arm from central cup out to the figure
+        ctx.strokeStyle = shadeColor(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.4, w * 0.58);
+        ctx.lineWidth = Math.max(1.5, armTip.scale * 0.018);
+        ctx.beginPath();
+        ctx.moveTo(armHub.x, armHub.y);
+        ctx.quadraticCurveTo(
+          (armHub.x + armTip.x) * 0.5,
+          armHub.y - armTip.scale * 0.08,
+          armTip.x,
+          armTip.y
+        );
+        ctx.stroke();
+
+        // Long delicate vertical striker wire reaching down to the horizontal bell level
+        const wireBot = project(ax + tx * (angel.strikeKick * 0.04), CHIME_BELL_Y + 0.06, az + tz * (angel.strikeKick * 0.04));
+        ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.68 + chimes.ambientWarmth * 0.35, w * 0.65);
+        ctx.lineWidth = Math.max(1.1, armTip.scale * 0.011);
+        ctx.beginPath();
+        ctx.moveTo(armTip.x, armTip.y);
+        ctx.lineTo(wireBot.x, wireBot.y);
+        ctx.stroke();
+        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.35, w * 0.78);
+        ctx.beginPath();
+        ctx.arc(wireBot.x, wireBot.y, Math.max(1.8, wireBot.scale * 0.02), 0, Math.PI * 2);
+        ctx.fill();
+
+        const pt = (u, v) => {
+          const swingU = u + angel.sway * 0.08 * (2.68 - v);
+          return project(ax + tx * swingU, v, az + tz * swingU);
+        };
+        const fillPoly = (coords, col) => {
+          ctx.beginPath();
+          coords.forEach(([u, v], i) => {
+            const p = pt(u, v);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = col;
+          ctx.fill();
+          ctx.strokeStyle = shadeColor(BRASS_DARK, 0.55, w * 0.3, 0.55);
+          ctx.lineWidth = 0.65;
+          ctx.stroke();
+        };
+
+        const sheen = 0.52 + Math.abs(frontDot) * 0.38 + chimes.ambientWarmth * 0.38;
+        const brassCut = shadeColor(BRASS_BRIGHT, sheen, w * 0.64);
+
+        if (angel.index === 0) {
+          // Stamped-brass Santa & sleigh cutout silhouette
+          fillPoly(
+            [
+              [-0.22, 2.52],
+              [0.20, 2.52],
+              [0.24, 2.58],
+              [0.21, 2.66],
+              [0.14, 2.74],
+              [0.06, 2.70],
+              [0.02, 2.78],
+              [-0.08, 2.86],
+              [-0.14, 2.76],
+              [-0.20, 2.68],
+              [-0.24, 2.56],
+            ],
+            brassCut
+          );
+          // Tiny sleigh runner rail
+          const rA = pt(-0.24, 2.48);
+          const rB = pt(0.24, 2.48);
+          ctx.strokeStyle = shadeColor(BRASS_MID, 0.65, w * 0.5);
+          ctx.lineWidth = Math.max(1.4, rA.scale * 0.015);
+          ctx.beginPath();
+          ctx.moveTo(rA.x, rA.y);
+          ctx.lineTo(rB.x, rB.y);
+          ctx.stroke();
+        } else {
+          // Stamped-brass leaping reindeer cutout silhouette
+          fillPoly(
+            [
+              [-0.20, 2.50],
+              [-0.14, 2.62],
+              [-0.06, 2.66],
+              [0.08, 2.66],
+              [0.16, 2.80],
+              [0.22, 2.78],
+              [0.16, 2.64],
+              [0.18, 2.48],
+              [0.12, 2.50],
+              [0.08, 2.60],
+              [-0.06, 2.60],
+              [-0.14, 2.48],
+            ],
+            brassCut
+          );
+          // Delicate antlers
+          const a0 = pt(0.16, 2.80);
+          const a1 = pt(0.13, 2.94);
+          const a2 = pt(0.20, 2.92);
+          ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.72, w * 0.6);
+          ctx.lineWidth = Math.max(1.1, a0.scale * 0.012);
+          ctx.beginPath();
+          ctx.moveTo(a0.x, a0.y);
+          ctx.lineTo(a1.x, a1.y);
+          ctx.moveTo(a0.x, a0.y + 1);
+          ctx.lineTo(a2.x, a2.y);
+          ctx.stroke();
+        }
+      }
+
+      function drawChimeCandle(c) {
+        const baseArmStart = project(Math.cos(c.theta) * 0.30, CHIME_BASE_Y + 0.05, Math.sin(c.theta) * 0.30);
+        const pSaucer = project(c.x, c.baseY, c.z);
+        const pTop = project(c.x, c.baseY + c.height, c.z);
+        const scale = pSaucer.scale;
+
+        // Curved brass candle arm
+        ctx.strokeStyle = shadeColor(BRASS_MID, 0.52 + chimes.ambientWarmth * 0.4, c.intensity * 0.45);
+        ctx.lineWidth = Math.max(2.4, scale * 0.036);
+        ctx.beginPath();
+        ctx.moveTo(baseArmStart.x, baseArmStart.y);
+        ctx.quadraticCurveTo(
+          (baseArmStart.x + pSaucer.x) * 0.5,
+          pSaucer.y + scale * 0.08,
+          pSaucer.x,
+          pSaucer.y + scale * 0.02
+        );
+        ctx.stroke();
+
+        // Scalloped brass candle cup holder
+        ctx.fillStyle = shadeColor(BRASS_DARK, 0.5 + chimes.ambientWarmth * 0.35, c.intensity * 0.35);
+        ctx.beginPath();
+        ctx.ellipse(pSaucer.x, pSaucer.y + 3, scale * 0.115, scale * 0.038, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.62 + chimes.ambientWarmth * 0.4, c.intensity * 0.55);
+        ctx.beginPath();
+        ctx.ellipse(pSaucer.x, pSaucer.y, scale * 0.112, scale * 0.036, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tall slim ivory chime taper candle
+        const cw = Math.max(4.5, scale * 0.068);
+        const grad = ctx.createLinearGradient(pSaucer.x - cw * 0.5, 0, pSaucer.x + cw * 0.5, 0);
+        const wl = 0.46 + chimes.ambientWarmth * 0.32 + c.intensity * 0.32;
+        grad.addColorStop(0, shadeColor([210, 194, 166], wl * 0.85, c.intensity * 0.25));
+        grad.addColorStop(0.42, shadeColor([248, 240, 222], wl * 1.1, c.intensity * 0.42));
+        grad.addColorStop(1, shadeColor([196, 178, 148], wl * 0.8, c.intensity * 0.2));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(pSaucer.x - cw * 0.5, pSaucer.y);
+        ctx.lineTo(pTop.x - cw * 0.42, pTop.y);
+        ctx.lineTo(pTop.x + cw * 0.42, pTop.y);
+        ctx.lineTo(pSaucer.x + cw * 0.5, pSaucer.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Wick
+        const wickTipX = pTop.x;
+        const wickTipY = pTop.y - scale * 0.06;
+        ctx.strokeStyle = "#261a14";
+        ctx.lineWidth = Math.max(1.2, scale * 0.012);
+        ctx.beginPath();
+        ctx.moveTo(pTop.x, pTop.y);
+        ctx.lineTo(wickTipX, wickTipY);
+        ctx.stroke();
+
+        if (!c.lit && c.emberGlow > 0.04) {
+          ctx.fillStyle = `rgba(255, 118, 32, ${c.emberGlow * 0.95})`;
+          ctx.beginPath();
+          ctx.arc(wickTipX, wickTipY, Math.max(1.8, scale * 0.02), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Save clickable hit area
+        c.screenTip.x = wickTipX;
+        c.screenTip.y = wickTipY - scale * 0.08;
+        c.screenTip.r = Math.max(22, scale * 0.28);
+
+        if (chimes.hoveredCandle === c.index) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(255, 224, 160, 0.55)";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(c.screenTip.x, c.screenTip.y + scale * 0.03, Math.max(16, scale * 0.22), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Flickering organic flame
+        if (c.intensity > 0.02) {
+          const inten = c.intensity;
+          const fl = c.flicker;
+          const stretch = c.stretch || 1;
+          const lean = Math.min(1.3, Math.hypot(c.swayX, c.swayZ));
+          const flameH = scale * (0.28 + 0.06 * fl) * stretch * (0.35 + 0.65 * inten);
+          const flameW = scale * (0.062 - Math.min(0.012, lean * 0.009)) * (0.5 + 0.5 * inten);
+          const midOff = c.midSwayX * scale * 0.15;
+          const tipOff = c.swayX * scale * 0.24;
+          const tipDrop = lean * lean * scale * 0.05;
+
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+
+          const glowR = scale * (1.18 + 0.34 * fl) * inten;
+          const glow = ctx.createRadialGradient(wickTipX + tipOff * 0.4, wickTipY - flameH * 0.46, 0, wickTipX + midOff * 0.3, wickTipY - flameH * 0.42, glowR);
+          glow.addColorStop(0, `rgba(255, 206, 118, ${Math.min(0.5, (0.24 + 0.12 * fl) * inten)})`);
+          glow.addColorStop(0.3, `rgba(255, 148, 52, ${Math.min(0.24, (0.11 + 0.05 * fl) * inten)})`);
+          glow.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(wickTipX + midOff * 0.3, wickTipY - flameH * 0.42, glowR, 0, Math.PI * 2);
+          ctx.fill();
+
+          const tipX = wickTipX + tipOff;
+          const tipY = wickTipY - flameH + tipDrop;
+          ctx.beginPath();
+          ctx.moveTo(wickTipX, wickTipY + 2);
+          ctx.bezierCurveTo(wickTipX - flameW * 1.15 + midOff * 0.25, wickTipY - flameH * 0.26, wickTipX - flameW * 0.42 + midOff * 0.85, wickTipY - flameH * 0.76, tipX, tipY);
+          ctx.bezierCurveTo(wickTipX + flameW * 0.42 + midOff * 0.85, wickTipY - flameH * 0.76, wickTipX + flameW * 1.15 + midOff * 0.25, wickTipY - flameH * 0.26, wickTipX, wickTipY + 2);
+          const bg = ctx.createLinearGradient(wickTipX, wickTipY, tipX, tipY);
+          bg.addColorStop(0, `rgba(255, 118, 22, ${0.92 * inten})`);
+          bg.addColorStop(0.55, `rgba(255, 200, 82, ${0.96 * inten})`);
+          bg.addColorStop(1, `rgba(255, 130, 24, ${0.26 * inten})`);
+          ctx.fillStyle = bg;
+          ctx.fill();
+
+          const innerH = flameH * (0.52 + 0.04 * fl);
+          const innerW = flameW * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(wickTipX, wickTipY);
+          ctx.quadraticCurveTo(wickTipX - innerW + midOff * 0.25, wickTipY - innerH * 0.45, wickTipX + midOff * 0.9, wickTipY - innerH + tipDrop * 0.35);
+          ctx.quadraticCurveTo(wickTipX + innerW + midOff * 0.25, wickTipY - innerH * 0.45, wickTipX, wickTipY);
+          ctx.fillStyle = `rgba(255, 250, 222, ${0.97 * inten})`;
+          ctx.fill();
+
+          ctx.restore();
+        }
+      }
+
+      function drawChimeTurbine() {
+        const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
+        const sinP = Math.sin(pitchRad);
+        const cosP = Math.cos(pitchRad);
+        const numBlades = 8;
+
+        const blades = [];
+        for (let i = 0; i < numBlades; i++) {
+          const a = (i / numBlades) * Math.PI * 2 + chimes.angle;
+          const dirX = Math.cos(a);
+          const dirZ = Math.sin(a);
+          const tanX = -dirZ;
+          const tanZ = dirX;
+          const rIn = 0.22;
+          const rOut = CHIME_FAN_R;
+          const hw = 0.165;
+
+          const wx = tanX * cosP * hw;
+          const wy = sinP * hw;
+          const wz = tanZ * cosP * hw;
+
+          const c0 = { x: dirX * rIn - wx, y: CHIME_FAN_Y - wy, z: dirZ * rIn - wz };
+          const c1 = { x: dirX * rIn + wx, y: CHIME_FAN_Y + wy, z: dirZ * rIn + wz };
+          const c2 = { x: dirX * rOut + wx, y: CHIME_FAN_Y + wy, z: dirZ * rOut + wz };
+          const c3 = { x: dirX * rOut - wx, y: CHIME_FAN_Y - wy, z: dirZ * rOut - wz };
+
+          const midR = (rIn + rOut) * 0.5;
+          blades.push({
+            corners: [project(c0.x, c0.y, c0.z), project(c1.x, c1.y, c1.z), project(c2.x, c2.y, c2.z), project(c3.x, c3.y, c3.z)],
+            depth: toCamXZ(dirX * midR, dirZ * midR).z,
+            midX: dirX * midR,
+            midZ: dirZ * midR,
+            ny: cosP,
+            normZ: -sinP * toCamXZ(tanX, tanZ).z,
+          });
+        }
+        blades.sort((a, b) => a.depth - b.depth);
+
+        const drawBlade = (b) => {
+          const w = sampleChimeWarmth(b.midX, CHIME_FAN_Y, b.midZ);
+          const facing = Math.abs(b.ny) * 0.45 + Math.max(0, b.normZ) * 0.55;
+          const l = 0.44 + facing * 0.36 + chimes.ambientWarmth * 0.4;
+          const [p0, p1, p2, p3] = b.corners;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.lineTo(p3.x, p3.y);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(p0.x, p0.y, p2.x, p2.y);
+          g.addColorStop(0, shadeColor(BRASS_MID, l, w * 0.72));
+          g.addColorStop(1, shadeColor(BRASS_BRIGHT, l * 1.08, w * 0.62));
+          ctx.fillStyle = g;
+          ctx.fill();
+          ctx.strokeStyle = shadeColor(BRASS_DARK, 0.5, w * 0.35, 0.72);
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        };
+
+        for (const b of blades) if (b.depth < 0) drawBlade(b);
+
+        // Stamped brass hub cap & hollow open-outline 5-point star topper
+        const capP = project(0, CHIME_FAN_Y, 0);
+        const capR = Math.max(4.5, capP.scale * 0.11);
+        const capW = sampleChimeWarmth(0, CHIME_FAN_Y, 0);
+        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.68 + chimes.ambientWarmth * 0.4, capW * 0.65);
+        ctx.beginPath();
+        ctx.arc(capP.x, capP.y, capR, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawChimeTopOutlineStar();
+
+        for (const b of blades) if (b.depth >= 0) drawBlade(b);
+      }
+
+      function drawChimeAirflow() {
+        if (!state.showAirflow) return;
+        const t = state.time;
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+        for (const c of chimes.candles) {
+          if (c.intensity < 0.08) continue;
+          const startY = c.baseY + c.height + 0.24;
+          const endY = CHIME_FAN_Y + 0.42;
+          const steps = 16;
+          const sp = project(c.x, startY, c.z);
+          const ep = project(c.x, endY, c.z);
+          ctx.beginPath();
+          for (let s = 0; s <= steps; s++) {
+            const u = s / steps;
+            const y = startY + (endY - startY) * u;
+            const waveX = Math.sin(u * 4.8 - t * 2.8 + c.phase) * (0.03 + u * (0.12 + state.wind.speed * 0.22));
+            const waveZ = Math.cos(u * 4.2 - t * 2.3 + c.phase) * (0.025 + u * (0.08 + state.wind.speed * 0.14));
+            const pull = 1 - u * 0.18;
+            const p = project(
+              c.x * pull + waveX + state.wind.x * u * (0.3 + u * 0.95),
+              y,
+              c.z * pull + waveZ + state.wind.z * u * (0.3 + u * 0.95)
+            );
+            if (s === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          const grad = ctx.createLinearGradient(sp.x, sp.y, ep.x, ep.y);
+          const a = 0.062 * c.intensity;
+          grad.addColorStop(0, "rgba(255, 206, 130, 0)");
+          grad.addColorStop(0.22, `rgba(255, 198, 122, ${a})`);
+          grad.addColorStop(0.7, `rgba(255, 166, 86, ${a * 0.65})`);
+          grad.addColorStop(1, "rgba(255, 136, 56, 0)");
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 8.5;
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderChimes() {
+        drawChimeBackground();
+
+        // Circular pressed brass base dish with fluted beaded rim
+        drawDisc(CHIME_BASE_Y + 0.08, 0.90, 0.09, BRASS_BRIGHT, BRASS_DARK, true);
+        drawDisc(CHIME_BASE_Y + 0.10, 0.72, 0.03, BRASS_MID, BRASS_DARK, false);
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          const bx = Math.cos(a) * 0.88;
+          const bz = Math.sin(a) * 0.88;
+          const bp = project(bx, CHIME_BASE_Y + 0.06, bz);
+          ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.56 + chimes.ambientWarmth * 0.45, 0.35);
+          ctx.beginPath();
+          ctx.arc(bp.x, bp.y, Math.max(1.5, bp.scale * 0.022), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Sort back/front candles, bells, and sleigh/reindeer figures in camera space
+        const cOrder = chimes.candles.map((c) => ({ c, z: toCamXZ(c.x, c.z).z }));
+        const backCandles = cOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.c);
+        const frontCandles = cOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.c);
+
+        const bOrder = chimes.bells.map((b) => ({ b, z: toCamXZ(Math.cos(b.angle) * CHIME_BELL_R, Math.sin(b.angle) * CHIME_BELL_R).z }));
+        const backBells = bOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.b);
+        const frontBells = bOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.b);
+
+        const aOrder = chimes.angels.map((a) => {
+          const ang = chimes.angle + a.baseAngle;
+          return { a, z: toCamXZ(Math.cos(ang) * (CHIME_BELL_R * 0.78), Math.sin(ang) * (CHIME_BELL_R * 0.78)).z };
+        });
+        const backAngels = aOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.a);
+        const frontAngels = aOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.a);
+
+        // Back elements behind central brass flared column
+        for (const c of backCandles) drawChimeCandle(c);
+        for (const b of backBells) drawChimeBell(b);
+        for (const a of backAngels) drawChimeAngel(a);
+
+        // Iconic flared conical stamped-brass central column (base dish -> star -> top spire)
+        const cBot = project(0, CHIME_BASE_Y + 0.08, 0);
+        const cMid = project(0, 1.80, 0);
+        const cTop = project(0, CHIME_FAN_Y + 0.30, 0);
+        const wBot = Math.max(8, cBot.scale * 0.25);
+        const wMid = Math.max(4, cMid.scale * 0.068);
+        const wTop = Math.max(2.5, cTop.scale * 0.036);
+        const colW = sampleChimeWarmth(0, 1.4, 0);
+        const colGrad = ctx.createLinearGradient(cBot.x - wBot, 0, cBot.x + wBot, 0);
+        colGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.45, colW * 0.3));
+        colGrad.addColorStop(0.28, shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, colW * 0.72));
+        colGrad.addColorStop(0.55, shadeColor(BRASS_MID, 0.58 + chimes.ambientWarmth * 0.32, colW * 0.45));
+        colGrad.addColorStop(0.8, shadeColor(BRASS_BRIGHT, 0.7 + chimes.ambientWarmth * 0.36, colW * 0.58));
+        colGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.42, colW * 0.28));
+        ctx.fillStyle = colGrad;
+        ctx.beginPath();
+        ctx.moveTo(cBot.x - wBot, cBot.y);
+        ctx.lineTo(cMid.x - wMid, cMid.y);
+        ctx.lineTo(cTop.x - wTop, cTop.y);
+        ctx.lineTo(cTop.x + wTop, cTop.y);
+        ctx.lineTo(cMid.x + wMid, cMid.y);
+        ctx.lineTo(cBot.x + wBot, cBot.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Small upper carousel cup collar supporting the sleigh/reindeer scroll arms
+        drawDisc(CHIME_RING_Y + 0.06, 0.20, 0.07, BRASS_BRIGHT, BRASS_DARK, false);
+
+        // Large gleaming center 6-point star medallion above the candle flames
+        drawChimeCenterStar();
+
+        // Front elements in front of central brass column
+        for (const b of frontBells) drawChimeBell(b);
+        for (const a of frontAngels) drawChimeAngel(a);
+        for (const c of frontCandles) drawChimeCandle(c);
+
+        // Top brass turbine wheel & open-outline star topper
+        drawChimeTurbine();
+
+        // Rising warm convection plumes & smoke wisps
+        drawChimeAirflow();
+        if (chimes.smoke.length > 0) {
+          ctx.save();
+          for (const s of chimes.smoke) {
+            const lr = s.life / s.maxLife;
+            const proj = project(s.x, s.y, s.z);
+            const rad = Math.max(3, s.size * proj.scale);
+            const sg = ctx.createRadialGradient(proj.x, proj.y, 0, proj.x, proj.y, rad);
+            sg.addColorStop(0, `rgba(218, 206, 194, ${(1 - lr) * 0.26})`);
+            sg.addColorStop(1, "rgba(180, 168, 158, 0)");
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.arc(proj.x, proj.y, rad, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      /* =====================================================================
        * HUD Wiring & Interactions
        * ===================================================================== */
+      const modePyramidBtn = document.getElementById("modePyramidBtn");
+      const modeChimesBtn = document.getElementById("modeChimesBtn");
+      const panelTitle = document.getElementById("panelTitle");
+      const panelSub = document.getElementById("panelSub");
+      const chimeCandlesRow = document.getElementById("chimeCandlesRow");
+      const chimeCandleChips = Array.from(document.querySelectorAll("[data-chime-candle]"));
+      const soundLabel = document.getElementById("soundLabel");
       const hudToggle = document.getElementById("hudToggle");
       const hudPanel = document.getElementById("hudPanel");
       const statusDot = document.getElementById("statusDot");
@@ -2809,17 +3970,46 @@
         hudToggle.setAttribute("aria-expanded", String(open));
       }
 
+      function setMode(nextMode) {
+        if (nextMode !== "pyramid" && nextMode !== "chimes") return;
+        state.mode = nextMode;
+        const isChimes = nextMode === "chimes";
+        modePyramidBtn.classList.toggle("active", !isChimes);
+        modePyramidBtn.setAttribute("aria-selected", String(!isChimes));
+        modeChimesBtn.classList.toggle("active", isChimes);
+        modeChimesBtn.setAttribute("aria-selected", String(isChimes));
+
+        panelTitle.textContent = isChimes ? "Angel Chimes" : "Weihnachtspyramide";
+        panelSub.textContent = isChimes ? "Engelspiel / Änglaspel" : "Erzgebirge Simulation";
+        soundLabel.textContent = isChimes ? "Bell Chimes & Crackle" : "Wooden Creak & Crackle";
+        chimeCandlesRow.classList.toggle("visible", isChimes);
+
+        state.hoveredCandle = -1;
+        chimes.hoveredCandle = -1;
+        updateHudMetrics();
+      }
+
       function updateHudMetrics() {
-        const rpm = (Math.abs(state.omega) * 60) / (Math.PI * 2);
-        const litCount = state.candles.filter((c) => c.lit).length;
+        const isChimes = state.mode === "chimes";
+        const activeOmega = isChimes ? chimes.omega : state.omega;
+        const activeCandles = isChimes ? chimes.candles : state.candles;
+        const total = isChimes ? CHIME_NUM_CANDLES : NUM_CANDLES;
+        const rpm = (Math.abs(activeOmega) * 60) / (Math.PI * 2);
+        const litCount = activeCandles.filter((c) => c.lit).length;
 
         metricRpm.textContent = rpm.toFixed(1);
-        metricCandles.textContent = `${litCount} / ${NUM_CANDLES}`;
+        metricCandles.textContent = `${litCount} / ${total}`;
 
         if (rpm < 0.25) {
           metricDir.textContent = "—";
         } else {
-          metricDir.textContent = state.omega >= 0 ? "CW ↻" : "CCW ↺";
+          metricDir.textContent = activeOmega >= 0 ? "CW ↻" : "CCW ↺";
+        }
+
+        if (isChimes) {
+          chimeCandleChips.forEach((chip, i) => {
+            chip.classList.toggle("lit", Boolean(chimes.candles[i] && chimes.candles[i].lit));
+          });
         }
 
         toggleAllCandlesBtn.textContent = litCount > 0 ? "Blow Out All" : "Light All";
@@ -2829,6 +4019,18 @@
       }
 
       function toggleCandle(index) {
+        if (state.mode === "chimes") {
+          const c = chimes.candles[index];
+          if (!c) return;
+          c.lit = !c.lit;
+          if (!c.lit) {
+            c.emberGlow = 1;
+            spawnChimeSmoke(c, 5);
+          }
+          if (audio.initialized) playCandlePuff(c.lit);
+          updateHudMetrics();
+          return;
+        }
         const c = state.candles[index];
         if (!c) return;
         c.lit = !c.lit;
@@ -2841,6 +4043,19 @@
       }
 
       function toggleAllCandles() {
+        if (state.mode === "chimes") {
+          const anyLit = chimes.candles.some((c) => c.lit);
+          for (const c of chimes.candles) {
+            c.lit = !anyLit;
+            if (!c.lit) {
+              c.emberGlow = 1;
+              spawnChimeSmoke(c, 4);
+            }
+          }
+          if (audio.initialized) playCandlePuff(!anyLit);
+          updateHudMetrics();
+          return;
+        }
         const anyLit = state.candles.some((c) => c.lit);
         for (const c of state.candles) {
           c.lit = !anyLit;
@@ -2862,6 +4077,14 @@
         state.showAirflow = !state.showAirflow;
         airflowToggle.checked = state.showAirflow;
       }
+
+      modePyramidBtn.addEventListener("click", () => setMode("pyramid"));
+      modeChimesBtn.addEventListener("click", () => setMode("chimes"));
+      chimeCandleChips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          toggleCandle(Number(chip.getAttribute("data-chime-candle")));
+        });
+      });
 
       hudToggle.addEventListener("click", () => setPanelOpen(!panelOpen));
       toggleAllCandlesBtn.addEventListener("click", toggleAllCandles);
@@ -2951,12 +4174,13 @@
         }
       });
 
-      // Pointer hit-testing for clicking individual candles
+      // Pointer hit-testing for clicking individual candles in either mode
       function findHoveredCandle(mx, my) {
+        const list = state.mode === "chimes" ? chimes.candles : state.candles;
         let bestIdx = -1;
         let bestDist = Infinity;
-        for (let i = 0; i < state.candles.length; i++) {
-          const c = state.candles[i];
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
           const dx = mx - c.screenTip.x;
           const dy = my - c.screenTip.y;
           const d = Math.hypot(dx, dy);
@@ -2991,7 +4215,13 @@
           return;
         }
         const idx = findHoveredCandle(e.clientX, e.clientY);
-        state.hoveredCandle = idx;
+        if (state.mode === "chimes") {
+          chimes.hoveredCandle = idx;
+          state.hoveredCandle = -1;
+        } else {
+          state.hoveredCandle = idx;
+          chimes.hoveredCandle = -1;
+        }
         canvas.style.cursor = idx >= 0 ? "pointer" : "grab";
       });
 
@@ -3018,6 +4248,7 @@
       canvas.addEventListener("pointerleave", () => {
         if (!camera.dragging) {
           state.hoveredCandle = -1;
+          chimes.hoveredCandle = -1;
           canvas.style.cursor = "default";
         }
       });
@@ -3034,13 +4265,15 @@
         const dt = Math.min(rawDt, 0.05);
 
         if (!state.paused) {
-          stepSimulation(dt);
+          if (state.mode === "chimes") stepChimes(dt);
+          else stepSimulation(dt);
         } else {
           updateAudio(dt, 0);
         }
 
         updateCamera(dt);
-        render();
+        if (state.mode === "chimes") renderChimes();
+        else render();
 
         hudTick += dt;
         if (hudTick > 0.1) {
