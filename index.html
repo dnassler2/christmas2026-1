@@ -483,6 +483,19 @@
       <input id="zoomSlider" type="range" min="75" max="240" step="1" value="100" />
     </div>
 
+    <div class="control-group">
+      <div class="control-label">
+        <label for="elevSlider">Camera Elevation</label>
+        <span id="elevVal" class="val">+12°</span>
+      </div>
+      <input id="elevSlider" type="range" min="-15" max="45" step="1" value="12" />
+      <div class="pitch-scale">
+        <span>−15° Low</span>
+        <span>0° Eye</span>
+        <span>+45° High</span>
+      </div>
+    </div>
+
     <div class="toggle-row">
       <label for="autoTourToggle">Auto Zoom &amp; Walk-Around</label>
       <label class="switch">
@@ -543,6 +556,8 @@
         yawCos: 1,
         zoom: 1.0,
         targetZoom: 1.0,
+        elevDeg: 12,
+        targetElevDeg: 12,
         fovScale: 1,
         baseFovScale: 1,
         cx: 0,
@@ -551,6 +566,10 @@
         pitchCos: 1,
         autoTour: true,
         tourTime: 0,
+        tourQueue: [],
+        tourCurrent: null,
+        tourTimer: 0,
+        tourLastKind: "",
         userHoldTimer: 0,
         dragging: false,
         dragMoved: false,
@@ -561,10 +580,8 @@
       function updateCameraBasis() {
         const effZ = Math.max(3.6, camera.baseDist / camera.zoom);
         camera.posZ = effZ;
-        // Maintain an elevated downward viewing angle—tilting slightly higher up close
-        // so you look comfortably down across the wooden tiers instead of edge-on.
-        const elevAngle = Math.min(0.42, 0.21 + Math.max(0, camera.zoom - 1.0) * 0.14);
-        const dy = camera.posZ * Math.tan(elevAngle);
+        const elevRad = (camera.elevDeg * Math.PI) / 180;
+        const dy = camera.posZ * Math.tan(elevRad);
         camera.posY = camera.lookY + dy;
         camera.dist = Math.hypot(dy, camera.posZ);
         camera.pitchSin = dy / camera.dist;
@@ -628,7 +645,95 @@
       }
 
       /**
-       * Smoothly updates zoom, orbit yaw, and periodic auto walk-around choreography.
+       * Picks a randomized viewpoint for the periodic Auto Zoom & Walk-Around tour.
+       */
+      function randRange(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function buildRandomTourBatch() {
+        const spots = [
+          {
+            kind: "village",
+            zoom: () => randRange(1.55, 1.95),
+            lookY: () => randRange(0.85, 1.18),
+            elevDeg: () => randRange(-6, 32),
+            yawAbs: () => randRange(0.22, 1.12),
+            hold: () => randRange(5.5, 8.2),
+          },
+          {
+            kind: "reindeer",
+            zoom: () => randRange(1.65, 2.08),
+            lookY: () => randRange(1.55, 1.88),
+            elevDeg: () => randRange(-4, 36),
+            yawAbs: () => randRange(0.26, 1.35),
+            hold: () => randRange(5.5, 8.2),
+          },
+          {
+            kind: "stars",
+            zoom: () => randRange(1.52, 1.92),
+            lookY: () => randRange(2.42, 2.74),
+            elevDeg: () => randRange(-8, 38),
+            yawAbs: () => randRange(0.24, 1.25),
+            hold: () => randRange(5.0, 7.6),
+          },
+          {
+            kind: "turbine",
+            zoom: () => randRange(1.42, 1.82),
+            lookY: () => randRange(3.12, 3.45),
+            elevDeg: () => randRange(-10, 40),
+            yawAbs: () => randRange(0.2, 1.15),
+            hold: () => randRange(5.0, 7.4),
+          },
+          {
+            kind: "overview",
+            zoom: () => randRange(1.12, 1.36),
+            lookY: () => randRange(1.96, 2.2),
+            elevDeg: () => randRange(18, 42),
+            yawAbs: () => randRange(0.32, 0.95),
+            hold: () => randRange(5.2, 7.8),
+          },
+        ];
+
+        // Choose 2–3 distinct random stops per visit, avoiding immediate repeat from last batch
+        const count = Math.random() < 0.45 ? 2 : 3;
+        const pool = spots.filter((s) => s.kind !== camera.tourLastKind);
+        const batch = [];
+        let sideSign = Math.random() < 0.5 ? 1 : -1;
+
+        for (let i = 0; i < count && pool.length > 0; i++) {
+          const idx = Math.floor(Math.random() * pool.length);
+          const pick = pool.splice(idx, 1)[0];
+          // Alternate left/right occasionally for a natural walk-around feel
+          if (i > 0 && Math.random() < 0.72) sideSign *= -1;
+          batch.push({
+            kind: pick.kind,
+            zoom: pick.zoom(),
+            lookY: pick.lookY(),
+            elevDeg: pick.elevDeg(),
+            yaw: sideSign * pick.yawAbs(),
+            hold: pick.hold(),
+          });
+        }
+
+        if (batch.length > 0) {
+          camera.tourLastKind = batch[batch.length - 1].kind;
+        }
+
+        // Always settle peacefully back to the calm full front view with a gently varied elevation
+        batch.push({
+          kind: "home",
+          zoom: 1.0,
+          lookY: BASE_LOOK_Y,
+          elevDeg: randRange(4, 24),
+          yaw: 0,
+          hold: randRange(12, 18),
+        });
+        return batch;
+      }
+
+      /**
+       * Smoothly updates zoom, orbit yaw, elevation, and randomized periodic auto walk-around.
        */
       function updateCamera(dt) {
         if (camera.userHoldTimer > 0) {
@@ -637,58 +742,39 @@
 
         const tourActive = camera.autoTour && !state.paused && camera.userHoldTimer <= 0 && !camera.dragging;
         if (tourActive) {
-          camera.tourTime += dt;
-          // 44-second cycle: calm still front view (20s), then a periodic gentle zoom & walk-around pass (24s)
-          const cycle = camera.tourTime % 44;
-          let zGoal = 1.0;
-          let yGoal = BASE_LOOK_Y;
-          let yawGoal = 0;
-
-          const smooth = (edge0, edge1, x) => {
-            const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-            return u * u * (3 - 2 * u);
-          };
-
-          if (cycle < 20) {
-            // Hold a calm, steady front view with no perspective drift
-            zGoal = 1.0;
-            yGoal = BASE_LOOK_Y;
-            yawGoal = 0;
-          } else if (cycle < 27) {
-            // Smooth zoom in to candles & lower alpine village with a gentle side peek
-            const b = smooth(20, 23.8, cycle);
-            zGoal = 1.0 + b * 0.72;
-            yGoal = BASE_LOOK_Y + b * (0.98 - BASE_LOOK_Y);
-            yawGoal = b * 0.44;
-          } else if (cycle < 34) {
-            // Glide up to the 3D carved reindeer tier, drifting softly across
-            const b = smooth(27, 31.2, cycle);
-            zGoal = 1.72 + b * 0.14;
-            yGoal = 0.98 + b * (1.72 - 0.98);
-            yawGoal = 0.44 - b * 0.80;
-          } else if (cycle < 40) {
-            // Tilt up closely to golden stars & angled turbine blades, returning toward front
-            const b = smooth(34, 37.8, cycle);
-            zGoal = 1.86 - b * 0.34;
-            yGoal = 1.72 + b * (3.12 - 1.72);
-            yawGoal = -0.36 + b * 0.36;
-          } else {
-            // Pull back gracefully to the still front view
-            const b = smooth(40, 43.6, cycle);
-            zGoal = 1.52 - b * 0.52;
-            yGoal = 3.12 + b * (BASE_LOOK_Y - 3.12);
-            yawGoal = 0;
+          if (!camera.tourCurrent) {
+            // Start with a calm front-view pause before the first randomized tour
+            camera.tourCurrent = {
+              kind: "home",
+              zoom: 1.0,
+              lookY: BASE_LOOK_Y,
+              elevDeg: 12,
+              yaw: 0,
+              hold: randRange(11, 16),
+            };
+            camera.tourTimer = camera.tourCurrent.hold;
           }
 
-          camera.targetZoom = zGoal;
-          camera.targetLookY = yGoal;
-          camera.targetYaw = yawGoal;
+          camera.tourTimer -= dt;
+          if (camera.tourTimer <= 0) {
+            if (camera.tourQueue.length === 0) {
+              camera.tourQueue = buildRandomTourBatch();
+            }
+            camera.tourCurrent = camera.tourQueue.shift();
+            camera.tourTimer = camera.tourCurrent.hold;
+          }
+
+          camera.targetZoom = camera.tourCurrent.zoom;
+          camera.targetLookY = camera.tourCurrent.lookY;
+          camera.targetYaw = camera.tourCurrent.yaw;
+          camera.targetElevDeg = camera.tourCurrent.elevDeg;
         }
 
-        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 2.2));
+        const lerp = Math.min(1, dt * (camera.dragging ? 12 : 1.7));
         camera.zoom += (camera.targetZoom - camera.zoom) * lerp;
         camera.lookY += (camera.targetLookY - camera.lookY) * lerp;
-        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 3.2));
+        camera.elevDeg += (camera.targetElevDeg - camera.elevDeg) * lerp;
+        camera.yaw += (camera.targetYaw - camera.yaw) * Math.min(1, dt * (camera.dragging ? 14 : 1.8));
 
         updateCameraBasis();
       }
@@ -2470,8 +2556,15 @@
         }
 
         // 4. Upper scalloped crown ring & turbine fan wheel
-        drawCrownRing();
-        drawTurbineFan();
+        // When viewing from below the crown cover plane (yTop = 3.30), draw the
+        // turbine fan first so the solid crown ring cleanly blocks the hub/rear blades.
+        if (camera.posY < 3.30) {
+          drawTurbineFan();
+          drawCrownRing();
+        } else {
+          drawCrownRing();
+          drawTurbineFan();
+        }
 
         // 5. Front outer pillars & front candles
         for (const p of frontPillars) drawPillar(p.theta);
@@ -2502,6 +2595,8 @@
       const particlesToggle = document.getElementById("particlesToggle");
       const zoomSlider = document.getElementById("zoomSlider");
       const zoomVal = document.getElementById("zoomVal");
+      const elevSlider = document.getElementById("elevSlider");
+      const elevVal = document.getElementById("elevVal");
       const autoTourToggle = document.getElementById("autoTourToggle");
       const resetViewBtn = document.getElementById("resetViewBtn");
       const soundToggle = document.getElementById("soundToggle");
@@ -2599,6 +2694,13 @@
         zoomVal.textContent = `${z.toFixed(1)}×`;
       });
 
+      elevSlider.addEventListener("input", () => {
+        const deg = Number(elevSlider.value);
+        camera.targetElevDeg = deg;
+        camera.userHoldTimer = 10;
+        elevVal.textContent = deg > 0 ? `+${deg}°` : `${deg}°`;
+      });
+
       autoTourToggle.addEventListener("change", () => {
         camera.autoTour = autoTourToggle.checked;
         if (camera.autoTour) {
@@ -2610,10 +2712,16 @@
         camera.targetZoom = 1.0;
         camera.targetYaw = 0;
         camera.targetLookY = BASE_LOOK_Y;
+        camera.targetElevDeg = 12;
         camera.tourTime = 0;
+        camera.tourQueue = [];
+        camera.tourCurrent = null;
+        camera.tourTimer = 0;
         camera.userHoldTimer = camera.autoTour ? 6 : 0;
         zoomSlider.value = "100";
         zoomVal.textContent = "1.0×";
+        elevSlider.value = "12";
+        elevVal.textContent = "+12°";
       });
 
       soundToggle.addEventListener("change", () => {
@@ -2741,6 +2849,9 @@
           if (!camera.dragging) {
             zoomSlider.value = String(Math.round(camera.zoom * 100));
             zoomVal.textContent = `${camera.zoom.toFixed(1)}×`;
+            const roundedElev = Math.round(camera.elevDeg);
+            elevSlider.value = String(roundedElev);
+            elevVal.textContent = roundedElev > 0 ? `+${roundedElev}°` : `${roundedElev}°`;
           }
         }
 
