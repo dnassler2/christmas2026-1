@@ -1340,15 +1340,44 @@
         elevVal.textContent = "+3°";
       });
 
+      function unlockAudio() {
+        initAudio();
+        if (!audio.ctx) return;
+        if (audio.ctx.state !== "running") {
+          audio.ctx.resume().catch(() => {});
+        }
+        // Play a tiny silent 1-sample buffer synchronously to satisfy iOS Safari unlock
+        try {
+          const silent = audio.ctx.createBuffer(1, 1, audio.ctx.sampleRate);
+          const src = audio.ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(audio.ctx.destination);
+          src.start(0);
+        } catch (_) {}
+      }
+
       soundToggle.addEventListener("change", () => {
         state.soundEnabled = soundToggle.checked;
         if (state.soundEnabled) {
-          initAudio();
-          if (audio.ctx && audio.ctx.state === "suspended") {
-            audio.ctx.resume();
+          unlockAudio();
+          if (audio.master && audio.ctx) {
+            audio.master.gain.setTargetAtTime(0.78, audio.ctx.currentTime, 0.04);
+          }
+          // Play a soft confirmation chime on iOS/mobile when enabling in Angel Chimes mode
+          if (state.mode === "chimes") {
+            setTimeout(() => playChimeBell(0, 0.55), 60);
           }
         }
       });
+
+      // Re-unlock audio on any touch/tap (handles iOS Safari "suspended"/"interrupted" states)
+      const resumeOnGesture = () => {
+        if (state.soundEnabled && audio.ctx && audio.ctx.state !== "running") {
+          unlockAudio();
+        }
+      };
+      document.addEventListener("touchend", resumeOnGesture, { passive: true });
+      document.addEventListener("pointerdown", resumeOnGesture, { passive: true });
 
       // Keyboard shortcuts: Space, L, A, H
       window.addEventListener("keydown", (e) => {
