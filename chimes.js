@@ -1304,30 +1304,31 @@ window.createChimesSim = function createChimesSim(shared) {
           }
         };
 
-        // Sort back/front candles, stationary dome bells, and flying cherubs in camera space
-        const cOrder = chimes.candles.map((c) => ({ c, z: toCamXZ(c.x, c.z).z }));
-        const backCandles = cOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.c);
-        const frontCandles = cOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.c);
-
-        const bOrder = chimes.bells.map((b) => ({ b, z: toCamXZ(Math.cos(b.angle) * CHIME_BELL_R, Math.sin(b.angle) * CHIME_BELL_R).z }));
-        const backBells = bOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.b);
-        const frontBells = bOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.b);
-
-        const aOrder = chimes.angels.map((a) => {
+        // Unified camera-space depth sorting for candles, dome bells, and reindeer
+        // so closer bells cleanly occlude candles behind them from every angle and zoom.
+        const drawQueue = [];
+        for (const c of chimes.candles) {
+          drawQueue.push({ z: toCamXZ(c.x, c.z).z, draw: () => drawChimeCandle(c) });
+        }
+        for (const b of chimes.bells) {
+          const z = toCamXZ(Math.cos(b.angle) * CHIME_BELL_R, Math.sin(b.angle) * CHIME_BELL_R).z;
+          drawQueue.push({ z, draw: () => drawChimeBell(b) });
+        }
+        for (const a of chimes.angels) {
           const ang = chimes.angle + a.baseAngle;
-          return { a, z: toCamXZ(Math.cos(ang) * CHIME_RING_R, Math.sin(ang) * CHIME_RING_R).z };
-        });
-        const backAngels = aOrder.filter((o) => o.z < 0).sort((a, b) => a.z - b.z).map((o) => o.a);
-        const frontAngels = aOrder.filter((o) => o.z >= 0).sort((a, b) => a.z - b.z).map((o) => o.a);
+          const z = toCamXZ(Math.cos(ang) * CHIME_RING_R, Math.sin(ang) * CHIME_RING_R).z;
+          drawQueue.push({ z, draw: () => drawChimeAngel(a) });
+        }
 
-        // 2. Back elements behind central brass flared spire
-        for (const c of backCandles) drawChimeCandle(c);
-        // Draw ALL stationary bell arms before both bell domes and the center star
-        // so arms never overlap either the bells or the star's front face.
+        const backItems = drawQueue.filter((item) => item.z < 0).sort((a, b) => a.z - b.z);
+        const frontItems = drawQueue.filter((item) => item.z >= 0).sort((a, b) => a.z - b.z);
+
+        // 2. Stationary bell arms ALWAYS sit behind both bell domes and the center star
         for (const b of chimes.bells) drawChimeBellArm(b);
-        for (const b of backBells) drawChimeBell(b);
+
+        // Back elements behind central brass flared spire (strictly sorted by camera Z)
         drawCarouselRing("back");
-        for (const a of backAngels) drawChimeAngel(a);
+        for (const item of backItems) item.draw();
 
         // 3. Stationary tapered brass spire shaft (base dish -> star -> turbine hub)
         const cBot = project(0, CHIME_BASE_Y + 0.06, 0);
@@ -1357,11 +1358,9 @@ window.createChimesSim = function createChimesSim(shared) {
         // Stationary large embossed 8-pointed brass star mounted front-and-center
         drawChimeCenterStar();
 
-        // 4. Front elements in front of central brass spire
-        for (const b of frontBells) drawChimeBell(b);
+        // 4. Front elements in front of central brass spire (strictly sorted by camera Z)
         drawCarouselRing("front");
-        for (const a of frontAngels) drawChimeAngel(a);
-        for (const c of frontCandles) drawChimeCandle(c);
+        for (const item of frontItems) item.draw();
 
         // 5. Turbine wheel with scalloped blades & running cherub top finial
         drawChimeTurbine();
