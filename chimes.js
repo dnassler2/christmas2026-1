@@ -21,7 +21,7 @@ window.createChimesSim = function createChimesSim(shared) {
        * Angel Chimes (Engelspiel / Änglaspel) Dedicated State
        * ===================================================================== */
       const CHIME_NUM_CANDLES = 4;
-      const CHIME_CANDLE_R = 0.72;
+      const CHIME_CANDLE_R = 0.62;
       const CHIME_BASE_Y = 0.14;
       const CHIME_FAN_Y = 3.82;
       const CHIME_FAN_R = 0.62;
