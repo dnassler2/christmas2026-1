@@ -82,7 +82,7 @@ window.createChimesSim = function createChimesSim(shared) {
           swing: 0,
           swingVel: 0,
           ringPulse: 0,
-          pitchHz: i === 0 ? 2093.0 : 2637.0, // C7 & E7 delicate crystalline chime interval
+          pitchHz: 2093.0, // Matching C7 delicate crystalline bell pitch on both bells
         });
       }
 
@@ -267,9 +267,19 @@ window.createChimesSim = function createChimesSim(shared) {
         updateAudio(dt, totalHeat);
       }
 
-      const BRASS_BRIGHT = [242, 206, 122];
-      const BRASS_MID = [196, 150, 66];
-      const BRASS_DARK = [110, 76, 26];
+      // Authentic muted polished brass palette (champagne specular, olive-gold mid, bronze-umber shadow)
+      const BRASS_BRIGHT = [214, 194, 146];
+      const BRASS_MID = [156, 134, 88];
+      const BRASS_DARK = [74, 60, 36];
+
+      // Local brass shader: adds pale champagne-amber glint instead of saturated yellow
+      function shadeBrass(rgb, light, warmth = 0, alpha = 1) {
+        const spec = warmth * 0.16;
+        const r = Math.min(255, Math.max(0, Math.round(rgb[0] * (light + spec) + warmth * 10)));
+        const g = Math.min(255, Math.max(0, Math.round(rgb[1] * (light + spec * 0.88) + warmth * 7)));
+        const b = Math.min(255, Math.max(0, Math.round(rgb[2] * (light + spec * 0.62) + warmth * 4)));
+        return alpha < 1 ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
+      }
 
       function sampleChimeWarmth(x, y, z) {
         let w = 0;
@@ -388,9 +398,9 @@ window.createChimesSim = function createChimesSim(shared) {
         const cp = project(0, yTop, 0);
         const rx = Math.max(8, baseR * cp.scale);
         const rimGrad = ctx.createLinearGradient(cp.x - rx, 0, cp.x + rx, 0);
-        rimGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.48 + chimes.ambientWarmth * 0.34, w * 0.35));
-        rimGrad.addColorStop(0.5, shadeColor(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.42, w * 0.65));
-        rimGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.3, w * 0.3));
+        rimGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.48 + chimes.ambientWarmth * 0.34, w * 0.35));
+        rimGrad.addColorStop(0.5, shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.42, w * 0.65));
+        rimGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.3, w * 0.3));
         ctx.beginPath();
         for (let i = 0; i <= samples / 2; i++) {
           if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y);
@@ -405,10 +415,10 @@ window.createChimesSim = function createChimesSim(shared) {
         if (camera.posY >= yTop - 0.02) {
           // Subtle vintage green-gold sheen inside the recessed well (matching heirloom stamped brass tray)
           const topGrad = ctx.createRadialGradient(cp.x, cp.y, rx * 0.08, cp.x, cp.y, rx * 1.04);
-          topGrad.addColorStop(0, shadeColor(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.4, w * 0.58));
-          topGrad.addColorStop(0.56, shadeColor([194, 174, 96], 0.52 + chimes.ambientWarmth * 0.36, w * 0.42));
-          topGrad.addColorStop(0.84, shadeColor([168, 162, 92], 0.48 + chimes.ambientWarmth * 0.32, w * 0.32));
-          topGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.5 + chimes.ambientWarmth * 0.3, w * 0.36));
+          topGrad.addColorStop(0, shadeBrass(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.4, w * 0.58));
+          topGrad.addColorStop(0.56, shadeBrass([162, 148, 102], 0.52 + chimes.ambientWarmth * 0.36, w * 0.42));
+          topGrad.addColorStop(0.84, shadeBrass([138, 132, 90], 0.48 + chimes.ambientWarmth * 0.32, w * 0.32));
+          topGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.5 + chimes.ambientWarmth * 0.3, w * 0.36));
           ctx.beginPath();
           for (let i = 0; i < samples; i++) {
             if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y);
@@ -417,7 +427,7 @@ window.createChimesSim = function createChimesSim(shared) {
           ctx.closePath();
           ctx.fillStyle = topGrad;
           ctx.fill();
-          ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.38, w * 0.6, 0.65);
+          ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.38, w * 0.6, 0.65);
           ctx.lineWidth = 1.1;
           ctx.stroke();
 
@@ -429,8 +439,8 @@ window.createChimesSim = function createChimesSim(shared) {
             const p1 = project(Math.cos(a) * r1, yTop + 0.002, Math.sin(a) * r1);
             const p2 = project(Math.cos(a) * r2, yTop - 0.004, Math.sin(a) * r2);
             ctx.strokeStyle = i % 2 === 0
-              ? shadeColor(BRASS_BRIGHT, 0.76 + chimes.ambientWarmth * 0.38, w * 0.68, 0.78)
-              : shadeColor(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.2, w * 0.2, 0.62);
+              ? shadeBrass(BRASS_BRIGHT, 0.76 + chimes.ambientWarmth * 0.38, w * 0.68, 0.78)
+              : shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.2, w * 0.2, 0.62);
             ctx.lineWidth = Math.max(1.3, p1.scale * 0.018);
             ctx.beginPath();
             ctx.moveTo(p1.x, p1.y);
@@ -446,7 +456,7 @@ window.createChimesSim = function createChimesSim(shared) {
             if (i === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
           }
-          ctx.strokeStyle = shadeColor(BRASS_DARK, 0.52, w * 0.32, 0.5);
+          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.52, w * 0.32, 0.5);
           ctx.lineWidth = 1.2;
           ctx.stroke();
 
@@ -458,7 +468,7 @@ window.createChimesSim = function createChimesSim(shared) {
             if (i === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
           }
-          ctx.strokeStyle = shadeColor(BRASS_DARK, 0.55, w * 0.35, 0.48);
+          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.55, w * 0.35, 0.48);
           ctx.lineWidth = 1.1;
           ctx.stroke();
 
@@ -495,9 +505,9 @@ window.createChimesSim = function createChimesSim(shared) {
                 else ctx.lineTo(p.x, p.y);
               });
               ctx.closePath();
-              ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.56 + chimes.ambientWarmth * 0.34, w * 0.52, 0.44);
+              ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.56 + chimes.ambientWarmth * 0.34, w * 0.52, 0.44);
               ctx.fill();
-              ctx.strokeStyle = shadeColor(BRASS_DARK, 0.48, w * 0.3, 0.48);
+              ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.48, w * 0.3, 0.48);
               ctx.lineWidth = 0.7;
               ctx.stroke();
             }
@@ -505,7 +515,7 @@ window.createChimesSim = function createChimesSim(shared) {
             // Embossed cluster of 3 holly berries at center
             for (const [bu, bv] of [[0, 0.022], [-0.024, -0.012], [0.024, -0.012]]) {
               const bp = dishPt(bu, bv);
-              ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.78 + chimes.ambientWarmth * 0.36, w * 0.72, 0.72);
+              ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.78 + chimes.ambientWarmth * 0.36, w * 0.72, 0.72);
               ctx.beginPath();
               ctx.arc(bp.x, bp.y, Math.max(1.2, bp.scale * 0.017), 0, Math.PI * 2);
               ctx.fill();
@@ -528,7 +538,7 @@ window.createChimesSim = function createChimesSim(shared) {
         const s = bellCenter.scale;
 
         // Horizontal arm curving cleanly up at the tip
-        ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.42, w * 0.62);
+        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.42, w * 0.62);
         ctx.lineWidth = Math.max(2.6, s * 0.042);
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -538,7 +548,7 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.stroke();
 
         // Dark contour underneath for metallic depth
-        ctx.strokeStyle = shadeColor(BRASS_DARK, 0.5, w * 0.3, 0.7);
+        ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.5, w * 0.3, 0.7);
         ctx.lineWidth = Math.max(1, s * 0.014);
         ctx.beginPath();
         ctx.moveTo(armBase.x, armBase.y + 1.4);
@@ -556,17 +566,17 @@ window.createChimesSim = function createChimesSim(shared) {
         const domeH = s * 0.075;
 
         // Underside rim shadow
-        ctx.fillStyle = shadeColor(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.32, w * 0.35);
+        ctx.fillStyle = shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.32, w * 0.35);
         ctx.beginPath();
         ctx.ellipse(0, domeH * 0.34, rw * 0.96, rh * 0.94, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Shallow polished dome body
         const domeGrad = ctx.createLinearGradient(-rw, -domeH, rw, domeH);
-        domeGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.5 + chimes.ambientWarmth * 0.3, w * 0.4));
-        domeGrad.addColorStop(0.36, shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, w * 0.72));
-        domeGrad.addColorStop(0.7, shadeColor(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.36, w * 0.5));
-        domeGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.46, w * 0.32));
+        domeGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.5 + chimes.ambientWarmth * 0.3, w * 0.4));
+        domeGrad.addColorStop(0.36, shadeBrass(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, w * 0.72));
+        domeGrad.addColorStop(0.7, shadeBrass(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.36, w * 0.5));
+        domeGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.46, w * 0.32));
         ctx.fillStyle = domeGrad;
         ctx.beginPath();
         ctx.ellipse(0, 0, rw, rh, 0, Math.PI, Math.PI * 2);
@@ -576,13 +586,13 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.fill();
 
         // Small central pin rising from the top of the dome bell
-        ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.82 + chimes.ambientWarmth * 0.35, w * 0.75);
+        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.82 + chimes.ambientWarmth * 0.35, w * 0.75);
         ctx.lineWidth = Math.max(1.5, s * 0.02);
         ctx.beginPath();
         ctx.moveTo(0, -domeH * 0.1);
         ctx.lineTo(0, -domeH * 0.82);
         ctx.stroke();
-        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.88 + chimes.ambientWarmth * 0.35, w * 0.8);
+        ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.88 + chimes.ambientWarmth * 0.35, w * 0.8);
         ctx.beginPath();
         ctx.arc(0, -domeH * 0.85, Math.max(1.8, s * 0.022), 0, Math.PI * 2);
         ctx.fill();
@@ -667,7 +677,7 @@ window.createChimesSim = function createChimesSim(shared) {
             ctx.lineTo(p1.x, p1.y);
             ctx.lineTo(p2.x, p2.y);
             ctx.closePath();
-            ctx.fillStyle = shadeColor(BRASS_BRIGHT, light, w * (isNear ? 0.72 : 0.4));
+            ctx.fillStyle = shadeBrass(BRASS_BRIGHT, light, w * (isNear ? 0.72 : 0.4));
             ctx.fill();
             ctx.strokeStyle = `rgba(255, 246, 204, ${(isNear ? 0.36 : 0.14) * chimes.ambientWarmth})`;
             ctx.lineWidth = 0.75;
@@ -700,72 +710,76 @@ window.createChimesSim = function createChimesSim(shared) {
         };
 
         if (isTopFinial) {
-          // Graceful stamped-brass angel silhouette blowing a long flared trumpet
-          // Sweeping feathered wing arching cleanly behind the shoulders
+          // Stamped-brass cherub silhouette closely traced from the uploaded photo:
+          // one-piece cutout with puffy curled hair, compact scalloped wing,
+          // playful kicked-back leg, stepping front foot, raised arm with open gap,
+          // and long flared trumpet angled steeply upward.
+
+          // 1. Main body, head with curled hair, wing, and running legs
           fillPoly([
-            [0.03, 0.38],
-            [0.14, 0.56],
-            [0.24, 0.58],
-            [0.31, 0.50],
-            [0.27, 0.44],
-            [0.32, 0.39],
-            [0.25, 0.34],
-            [0.28, 0.28],
-            [0.19, 0.24],
-            [0.10, 0.22],
-            [0.02, 0.28],
+            // Standing/stepping front foot resting on the top pivot pin
+            [-0.01, 0.00],
+            [-0.08, 0.01],
+            [-0.07, 0.05],
+            [-0.09, 0.12],  // front shin
+            [-0.07, 0.19],  // front knee
+            [-0.02, 0.25],  // front thigh -> belly
+            [-0.04, 0.32],  // chubby belly
+            [-0.02, 0.40],  // chest
+            // Neck & profile face looking slightly up-left toward trumpet
+            [-0.02, 0.47],
+            [-0.05, 0.50],  // chin
+            [-0.04, 0.53],  // lips
+            [-0.06, 0.56],  // little nose
+            [-0.04, 0.61],  // forehead
+            [0.01, 0.65],   // puffy hair crown
+            [0.08, 0.64],
+            [0.13, 0.58],   // hair curls at back
+            [0.13, 0.50],
+            [0.10, 0.44],   // back of neck
+            // Compact swept cherub wing with 3 soft rounded feather scallops
+            [0.16, 0.44],
+            [0.25, 0.45],
+            [0.27, 0.42],
+            [0.22, 0.38],
+            [0.23, 0.35],
+            [0.18, 0.33],
+            [0.15, 0.30],
+            [0.07, 0.31],   // lower wing root
+            // Arched back & playfully kicked-back rear leg
+            [0.08, 0.24],
+            [0.15, 0.19],
+            [0.21, 0.16],
+            [0.26, 0.22],   // foot kicked playfully upward
+            [0.29, 0.22],
+            [0.25, 0.13],
+            [0.18, 0.11],
+            [0.11, 0.15],
+            [0.04, 0.19],   // inner hip between legs
+            [0.00, 0.14],
+            [-0.01, 0.06],
           ]);
 
-          // Secondary smaller inner wing tip peeking behind for layered depth
+          // 2. Raised arm curving out & up to grip the trumpet (leaves open negative-space gap)
           fillPoly([
-            [0.01, 0.40],
-            [0.09, 0.54],
-            [0.16, 0.56],
-            [0.13, 0.45],
-            [0.04, 0.35],
+            [-0.02, 0.40],
+            [-0.10, 0.45],  // outer elbow
+            [-0.13, 0.52],  // forearm rising
+            [-0.13, 0.62],  // hand gripping trumpet
+            [-0.10, 0.63],
+            [-0.09, 0.52],  // inner forearm
+            [-0.07, 0.47],  // inner elbow
+            [-0.01, 0.44],
           ]);
 
-          // Flowing bell-shaped angel gown sweeping gracefully down to the pivot pin
+          // 3. Long straight flared trumpet angled sharply up and forward from her lips
           fillPoly([
-            [-0.07, 0.43], // left shoulder
-            [0.04, 0.43],  // right shoulder
-            [0.06, 0.31],  // waist back
-            [0.15, 0.16],  // lower gown trailing edge
-            [0.20, 0.04],  // trailing hem corner
-            [0.11, 0.02],  // scalloped hem curve
-            [0.02, 0.05],
-            [-0.06, 0.01], // front hem tip seated over pivot
-            [-0.12, 0.05],
-            [-0.08, 0.20], // front skirt curve
-            [-0.05, 0.32], // waist front
-          ]);
-
-          // Slender neck & smooth profile head with soft swept hair bun
-          fillPoly([
-            [-0.04, 0.42], [0.02, 0.42], [0.02, 0.48], [-0.04, 0.48],
-          ]);
-          const hp = pt(-0.02, 0.52);
-          ctx.fillStyle = brassCol;
-          ctx.beginPath();
-          ctx.arc(hp.x, hp.y, Math.max(3.2, hp.scale * 0.078), 0, Math.PI * 2);
-          ctx.fill();
-          // Soft swept hair wave behind head
-          const hairP = pt(0.05, 0.52);
-          ctx.beginPath();
-          ctx.arc(hairP.x, hairP.y, Math.max(2.6, hairP.scale * 0.062), 0, Math.PI * 2);
-          ctx.fill();
-
-          // Graceful raised arm lifting the long flared trumpet cleanly to her lips
-          fillPoly([
-            [-0.05, 0.40], [-0.14, 0.48], [-0.17, 0.54], [-0.12, 0.56], [-0.08, 0.49], [-0.01, 0.42],
-          ]);
-          // Long slender trumpet shaft angled triumphantly upward & forward
-          fillPoly([
-            [-0.09, 0.53], [-0.30, 0.77], [-0.34, 0.74], [-0.11, 0.51],
-          ]);
-          // Flared trumpet bell
-          fillPoly([
-            [-0.28, 0.74], [-0.37, 0.85], [-0.42, 0.78], [-0.32, 0.70],
+            [-0.04, 0.54],  // mouthpiece
+            [-0.27, 0.88],  // shaft top-right
+            [-0.22, 0.96],  // flared bell upper corner
+            [-0.36, 0.85],  // flared bell lower-left corner
+            [-0.29, 0.86],  // shaft bottom-left
+            [-0.06, 0.53],
           ]);
         } else {
           // Flat stamped-brass leaping reindeer silhouette (head & antlers face forward along -u)
@@ -835,8 +849,8 @@ window.createChimesSim = function createChimesSim(shared) {
         const nz = tx;
         const frontDot = toCamXZ(nx, nz).z;
         const sheen = 0.56 + Math.abs(frontDot) * 0.36 + chimes.ambientWarmth * 0.38;
-        const brassCol = shadeColor(BRASS_BRIGHT, sheen, w * 0.66);
-        const edgeCol = shadeColor(BRASS_DARK, 0.52, w * 0.32, 0.68);
+        const brassCol = shadeBrass(BRASS_BRIGHT, sheen, w * 0.66);
+        const edgeCol = shadeBrass(BRASS_DARK, 0.52, w * 0.32, 0.68);
 
         // Slender pivot pin supporting the angel higher above the turbine
         const p0 = project(0, CHIME_FAN_Y + 0.02, 0);
@@ -848,8 +862,8 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.lineTo(p1.x, p1.y);
         ctx.stroke();
 
-        // Smaller horizontal footprint (0.72×) with slightly taller vertical proportion (1.08×)
-        const pt = (u, v) => project(tx * (-u * 0.72), baseY + v * 1.08, tz * (-u * 0.72));
+        // Balanced tall cherub proportion matching the uploaded stamped-brass finial
+        const pt = (u, v) => project(tx * (-u * 0.92), baseY + v * 1.05, tz * (-u * 0.92));
         drawCherubSilhouette(pt, brassCol, edgeCol, true);
       }
 
@@ -876,7 +890,7 @@ window.createChimesSim = function createChimesSim(shared) {
         const kick = angel.strikeKick * 0.035;
         const dropBot = project(ax + tx * kick, CHIME_BELL_Y + 0.02, az + tz * kick);
 
-        ctx.strokeStyle = shadeColor(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.38, w * 0.56);
+        ctx.strokeStyle = shadeBrass(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.38, w * 0.56);
         ctx.lineWidth = Math.max(1.1, dropTop.scale * 0.012);
         ctx.beginPath();
         ctx.moveTo(pinTop.x, pinTop.y);
@@ -894,15 +908,15 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.stroke();
 
         // Tiny brass striker bead right at bell-rim height
-        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.38, w * 0.78);
+        ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.38, w * 0.78);
         ctx.beginPath();
         ctx.arc(dropBot.x, dropBot.y, Math.max(1.9, dropBot.scale * 0.022), 0, Math.PI * 2);
         ctx.fill();
 
         // Flying cherub silhouette blowing a long trumpet mounted on the ring
         const sheen = 0.54 + Math.abs(frontDot) * 0.38 + chimes.ambientWarmth * 0.4;
-        const brassCol = shadeColor(BRASS_BRIGHT, sheen, w * 0.68);
-        const edgeCol = shadeColor(BRASS_DARK, 0.52, w * 0.32, 0.65);
+        const brassCol = shadeBrass(BRASS_BRIGHT, sheen, w * 0.68);
+        const edgeCol = shadeBrass(BRASS_DARK, 0.52, w * 0.32, 0.65);
         const pt = (u, v) => {
           const swingU = -u + angel.sway * 0.05;
           return project(ax + tx * swingU, CHIME_RING_Y + 0.14 + v, az + tz * swingU);
@@ -922,9 +936,9 @@ window.createChimesSim = function createChimesSim(shared) {
         const cupWBot = Math.max(5, scale * 0.108);
         const cupWTop = Math.max(10, scale * 0.212);
         const tulipGrad = ctx.createLinearGradient(cupTop.x - cupWTop, 0, cupTop.x + cupWTop, 0);
-        tulipGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.48 + chimes.ambientWarmth * 0.34, c.intensity * 0.32));
-        tulipGrad.addColorStop(0.4, shadeColor(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.42, c.intensity * 0.62));
-        tulipGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.3, c.intensity * 0.28));
+        tulipGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.48 + chimes.ambientWarmth * 0.34, c.intensity * 0.32));
+        tulipGrad.addColorStop(0.4, shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.42, c.intensity * 0.62));
+        tulipGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.3, c.intensity * 0.28));
         ctx.fillStyle = tulipGrad;
         ctx.beginPath();
         ctx.moveTo(cupBot.x - cupWBot, cupBot.y);
@@ -933,7 +947,7 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.quadraticCurveTo(cupTop.x + cupWTop * 0.9, (cupBot.y + cupTop.y) * 0.52, cupBot.x + cupWBot, cupBot.y);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.64 + chimes.ambientWarmth * 0.4, c.intensity * 0.55);
+        ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.64 + chimes.ambientWarmth * 0.4, c.intensity * 0.55);
         ctx.beginPath();
         ctx.ellipse(cupTop.x, cupTop.y, cupWTop, Math.max(2.2, scale * 0.036), 0, 0, Math.PI * 2);
         ctx.fill();
@@ -1051,7 +1065,7 @@ window.createChimesSim = function createChimesSim(shared) {
           const dirZ = Math.sin(a);
           const tanX = -dirZ;
           const tanZ = dirX;
-          const rIn = 0.18;
+          const rIn = 0.035; // Connects blades directly into the top of the tapered brass spire
           const rOut = CHIME_FAN_R;
           const hw = 0.13;
 
@@ -1061,8 +1075,8 @@ window.createChimesSim = function createChimesSim(shared) {
           const wy = -sinP * hw;
           const wz = tanZ * cosP * hw;
 
-          const c0 = { x: dirX * rIn - wx, y: CHIME_FAN_Y - wy, z: dirZ * rIn - wz };
-          const c1 = { x: dirX * rIn + wx, y: CHIME_FAN_Y + wy, z: dirZ * rIn + wz };
+          const c0 = { x: dirX * rIn - wx * 0.42, y: CHIME_FAN_Y - wy * 0.42, z: dirZ * rIn - wz * 0.42 };
+          const c1 = { x: dirX * rIn + wx * 0.42, y: CHIME_FAN_Y + wy * 0.42, z: dirZ * rIn + wz * 0.42 };
           const c2 = { x: dirX * rOut + wx * 1.35, y: CHIME_FAN_Y + wy * 1.35, z: dirZ * rOut + wz * 1.35 };
           const c3 = { x: dirX * rOut - wx * 1.35, y: CHIME_FAN_Y - wy * 1.35, z: dirZ * rOut - wz * 1.35 };
           // Scalloped outer edge midpoint lobes
@@ -1122,26 +1136,18 @@ window.createChimesSim = function createChimesSim(shared) {
           ctx.quadraticCurveTo(b3.x, b3.y, p3.x, p3.y);
           ctx.closePath();
           const g = ctx.createLinearGradient(p0.x, p0.y, qB.x, qB.y);
-          g.addColorStop(0, shadeColor(BRASS_MID, l, w * 0.72));
-          g.addColorStop(1, shadeColor(BRASS_BRIGHT, l * 1.12, w * 0.68));
+          g.addColorStop(0, shadeBrass(BRASS_MID, l, w * 0.72));
+          g.addColorStop(1, shadeBrass(BRASS_BRIGHT, l * 1.12, w * 0.68));
           ctx.fillStyle = g;
           ctx.fill();
-          ctx.strokeStyle = shadeColor(BRASS_DARK, 0.5, w * 0.35, 0.72);
+          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.5, w * 0.35, 0.72);
           ctx.lineWidth = 0.9;
           ctx.stroke();
         };
 
         for (const b of blades) if (b.depth < 0) drawBlade(b);
 
-        // Stamped brass hub cap & running cherub raising a long trumpet top finial
-        const capP = project(0, CHIME_FAN_Y, 0);
-        const capR = Math.max(4.5, capP.scale * 0.11);
-        const capW = sampleChimeWarmth(0, CHIME_FAN_Y, 0);
-        ctx.fillStyle = shadeColor(BRASS_BRIGHT, 0.68 + chimes.ambientWarmth * 0.4, capW * 0.65);
-        ctx.beginPath();
-        ctx.arc(capP.x, capP.y, capR, 0, Math.PI * 2);
-        ctx.fill();
-
+        // Running cherub top finial mounted directly on the top pivot (no center ball)
         drawChimeTopCherubFinial();
 
         for (const b of blades) if (b.depth >= 0) drawBlade(b);
@@ -1218,14 +1224,14 @@ window.createChimesSim = function createChimesSim(shared) {
               ctx.lineTo(p.x, p.y);
             }
           }
-          ctx.strokeStyle = shadeColor(BRASS_BRIGHT, 0.6 + chimes.ambientWarmth * 0.4, 0.45);
+          ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.6 + chimes.ambientWarmth * 0.4, 0.45);
           ctx.lineWidth = Math.max(2, project(0, CHIME_RING_Y, 0).scale * 0.022);
           ctx.stroke();
 
           // 3 tiny radial spokes attaching ring to central collar hub
           if (half === "back") {
             const hp = project(0, CHIME_RING_Y, 0);
-            ctx.strokeStyle = shadeColor(BRASS_MID, 0.56 + chimes.ambientWarmth * 0.36, 0.4);
+            ctx.strokeStyle = shadeBrass(BRASS_MID, 0.56 + chimes.ambientWarmth * 0.36, 0.4);
             ctx.lineWidth = Math.max(1.2, hp.scale * 0.015);
             for (const ang of chimes.angels) {
               const a = chimes.angle + ang.baseAngle;
@@ -1269,11 +1275,11 @@ window.createChimesSim = function createChimesSim(shared) {
         const wTop = Math.max(2.5, cTop.scale * 0.036);
         const colW = sampleChimeWarmth(0, 1.4, 0);
         const colGrad = ctx.createLinearGradient(cBot.x - wBot, 0, cBot.x + wBot, 0);
-        colGrad.addColorStop(0, shadeColor(BRASS_DARK, 0.45, colW * 0.3));
-        colGrad.addColorStop(0.28, shadeColor(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, colW * 0.72));
-        colGrad.addColorStop(0.55, shadeColor(BRASS_MID, 0.58 + chimes.ambientWarmth * 0.32, colW * 0.45));
-        colGrad.addColorStop(0.8, shadeColor(BRASS_BRIGHT, 0.7 + chimes.ambientWarmth * 0.36, colW * 0.58));
-        colGrad.addColorStop(1, shadeColor(BRASS_DARK, 0.42, colW * 0.28));
+        colGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.45, colW * 0.3));
+        colGrad.addColorStop(0.28, shadeBrass(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, colW * 0.72));
+        colGrad.addColorStop(0.55, shadeBrass(BRASS_MID, 0.58 + chimes.ambientWarmth * 0.32, colW * 0.45));
+        colGrad.addColorStop(0.8, shadeBrass(BRASS_BRIGHT, 0.7 + chimes.ambientWarmth * 0.36, colW * 0.58));
+        colGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.42, colW * 0.28));
         ctx.fillStyle = colGrad;
         ctx.beginPath();
         ctx.moveTo(cBot.x - wBot, cBot.y);
