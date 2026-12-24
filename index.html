@@ -435,6 +435,27 @@
       box-shadow: inset 0 0 0 1px rgba(246, 190, 104, 0.42);
     }
 
+    /* Smoothly fade out all chrome & hide cursor after 2s idle when panel is closed */
+    .mode-switcher,
+    .hud-toggle,
+    .corner-hint,
+    .paused-badge {
+      transition: opacity 0.4s ease, background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    body.hud-idle .mode-switcher,
+    body.hud-idle .hud-toggle,
+    body.hud-idle .corner-hint,
+    body.hud-idle .paused-badge {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    body.hud-idle,
+    body.hud-idle * {
+      cursor: none !important;
+    }
+
     .paused-badge {
       top: 62px !important;
     }
@@ -1156,12 +1177,49 @@
       const soundToggle = document.getElementById("soundToggle");
 
       let panelOpen = false;
+      let hudIdleTimer = null;
+
+      function scheduleHudIdle() {
+        if (hudIdleTimer !== null) {
+          clearTimeout(hudIdleTimer);
+          hudIdleTimer = null;
+        }
+        if (panelOpen) {
+          document.body.classList.remove("hud-idle");
+          return;
+        }
+        hudIdleTimer = setTimeout(() => {
+          hudIdleTimer = null;
+          if (!panelOpen) {
+            document.body.classList.add("hud-idle");
+          }
+        }, 2000);
+      }
+
+      function revealHudTemporarily() {
+        document.body.classList.remove("hud-idle");
+        scheduleHudIdle();
+      }
 
       function setPanelOpen(open) {
         panelOpen = open;
         hudPanel.classList.toggle("collapsed", !open);
         hudToggle.setAttribute("aria-expanded", String(open));
+        if (open) {
+          document.body.classList.remove("hud-idle");
+          if (hudIdleTimer !== null) {
+            clearTimeout(hudIdleTimer);
+            hudIdleTimer = null;
+          }
+        } else {
+          scheduleHudIdle();
+        }
       }
+
+      window.addEventListener("pointermove", revealHudTemporarily, { passive: true });
+      window.addEventListener("pointerdown", revealHudTemporarily, { passive: true });
+      window.addEventListener("wheel", revealHudTemporarily, { passive: true });
+      scheduleHudIdle();
 
       function setMode(nextMode) {
         if (nextMode !== "pyramid" && nextMode !== "chimes") return;
