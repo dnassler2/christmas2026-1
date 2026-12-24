@@ -444,7 +444,7 @@ window.createChimesSim = function createChimesSim(shared) {
 
           // Crimped/fluted alternating gold & bronze ridges around the scalloped tray rim
           for (let i = 0; i < 36; i++) {
-            const a = (i / 36) * Math.PI * 2 - camera.yaw;
+            const a = (i / 36) * Math.PI * 2;
             const r1 = baseR - 0.02;
             const r2 = baseR + 0.048;
             const p1 = project(Math.cos(a) * r1, yTop + 0.002, Math.sin(a) * r1);
