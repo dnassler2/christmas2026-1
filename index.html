@@ -596,7 +596,7 @@
     <div class="toggle-row">
       <label id="soundLabel" for="soundToggle">Wooden Creak &amp; Crackle</label>
       <label class="switch">
-        <input id="soundToggle" type="checkbox" />
+        <input id="soundToggle" type="checkbox" checked />
         <span class="slider-pill"></span>
       </label>
     </div>
@@ -906,7 +906,7 @@
         paused: false,
         showAirflow: true,
         showParticles: false,
-        soundEnabled: false,
+        soundEnabled: true,
         hoveredCandle: -1,
         ambientWarmth: 1,
         wind: { x: 0, z: 0, gust: 0, angle: 0.3, speed: 0 },
@@ -1370,14 +1370,15 @@
         }
       });
 
-      // Re-unlock audio on any touch/tap (handles iOS Safari "suspended"/"interrupted" states)
+      // Unlock audio automatically on first tap/click/key (satisfies browser & iOS autoplay policies)
       const resumeOnGesture = () => {
-        if (state.soundEnabled && audio.ctx && audio.ctx.state !== "running") {
+        if (state.soundEnabled && (!audio.ctx || audio.ctx.state !== "running")) {
           unlockAudio();
         }
       };
       document.addEventListener("touchend", resumeOnGesture, { passive: true });
       document.addEventListener("pointerdown", resumeOnGesture, { passive: true });
+      document.addEventListener("keydown", resumeOnGesture, { passive: true });
 
       // Keyboard shortcuts: Space, L, A, H
       window.addEventListener("keydown", (e) => {
