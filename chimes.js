@@ -1422,20 +1422,26 @@ window.createChimesSim = function createChimesSim(shared) {
           ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.6 + chimes.ambientWarmth * 0.4, 0.45);
           ctx.lineWidth = Math.max(2, project(0, CHIME_RING_Y, 0).scale * 0.022);
           ctx.stroke();
+        };
 
-          // 3 tiny radial spokes attaching ring to central collar hub
-          if (half === "back") {
-            const hp = project(0, CHIME_RING_Y, 0);
-            ctx.strokeStyle = shadeBrass(BRASS_MID, 0.56 + chimes.ambientWarmth * 0.36, 0.4);
-            ctx.lineWidth = Math.max(1.2, hp.scale * 0.015);
-            for (const ang of chimes.angels) {
-              const a = chimes.angle + ang.baseAngle;
-              const rp = project(Math.cos(a) * CHIME_RING_R, CHIME_RING_Y, Math.sin(a) * CHIME_RING_R);
-              ctx.beginPath();
-              ctx.moveTo(hp.x, hp.y);
-              ctx.lineTo(rp.x, rp.y);
-              ctx.stroke();
-            }
+        // Helper draws the 3 radial carousel arms split cleanly behind/in front of the sleeve hub
+        const drawCarouselSpokes = (side) => {
+          const hp = project(0, CHIME_RING_Y, 0);
+          ctx.strokeStyle = shadeBrass(BRASS_MID, 0.58 + chimes.ambientWarmth * 0.36, 0.44);
+          ctx.lineWidth = Math.max(1.5, hp.scale * 0.018);
+          ctx.lineCap = "round";
+          for (const ang of chimes.angels) {
+            const a = chimes.angle + ang.baseAngle;
+            const cz = toCamXZ(Math.cos(a) * CHIME_RING_R, Math.sin(a) * CHIME_RING_R).z;
+            if (side === "back" && cz >= 0) continue;
+            if (side === "front" && cz < 0) continue;
+            const startR = 0.095; // Starts neatly at the outer rim of the stepped brass collar ring
+            const sp = project(Math.cos(a) * startR, CHIME_RING_Y, Math.sin(a) * startR);
+            const rp = project(Math.cos(a) * CHIME_RING_R, CHIME_RING_Y, Math.sin(a) * CHIME_RING_R);
+            ctx.beginPath();
+            ctx.moveTo(sp.x, sp.y);
+            ctx.lineTo(rp.x, rp.y);
+            ctx.stroke();
           }
         };
 
@@ -1463,16 +1469,21 @@ window.createChimesSim = function createChimesSim(shared) {
 
         // Back elements behind central brass flared spire (strictly sorted by camera Z)
         drawCarouselRing("back");
+        drawCarouselSpokes("back");
         for (const item of backItems) item.draw();
 
-        // 3. Stationary tapered brass spire shaft (base dish -> star -> turbine hub)
+        // 3. Two-piece central brass column matching the real hanging chime mechanism:
+        //    A) Stationary flared lower brass shaft (base dish -> star -> top shoulder at y = 2.40)
+        //    B) Thin stationary inner pivot rod peeking out above the shoulder (mostly hidden inside)
+        //    C) Slightly wider rotating hollow upper brass sleeve (y = 2.60 -> turbine hub)
         const cBot = project(0, CHIME_BASE_Y + 0.06, 0);
-        const cMid = project(0, CHIME_STAR_Y, 0);
-        const cTop = project(0, CHIME_FAN_Y + 0.06, 0);
+        const cStar = project(0, CHIME_STAR_Y, 0);
+        const cShoulder = project(0, 2.40, 0);
         const wBot = Math.max(8, cBot.scale * 0.23);
-        const wMid = Math.max(4, cMid.scale * 0.072);
-        const wTop = Math.max(2.5, cTop.scale * 0.036);
+        const wStar = Math.max(4.5, cStar.scale * 0.074);
+        const wShoulder = Math.max(3.6, cShoulder.scale * 0.056);
         const colW = sampleChimeWarmth(0, 1.4, 0);
+
         const colGrad = ctx.createLinearGradient(cBot.x - wBot, 0, cBot.x + wBot, 0);
         colGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.45, colW * 0.3));
         colGrad.addColorStop(0.28, shadeBrass(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.42, colW * 0.72));
@@ -1482,18 +1493,145 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.fillStyle = colGrad;
         ctx.beginPath();
         ctx.moveTo(cBot.x - wBot, cBot.y);
-        ctx.lineTo(cMid.x - wMid, cMid.y);
-        ctx.lineTo(cTop.x - wTop, cTop.y);
-        ctx.lineTo(cTop.x + wTop, cTop.y);
-        ctx.lineTo(cMid.x + wMid, cMid.y);
+        ctx.lineTo(cStar.x - wStar, cStar.y);
+        ctx.lineTo(cShoulder.x - wShoulder, cShoulder.y);
+        ctx.lineTo(cShoulder.x + wShoulder, cShoulder.y);
+        ctx.lineTo(cStar.x + wStar, cStar.y);
         ctx.lineTo(cBot.x + wBot, cBot.y);
         ctx.closePath();
         ctx.fill();
+
+        // B) Slender stationary inner pivot rod rising from inside the rounded dome into the upper sleeve
+        const domeTop = project(0, 2.48, 0);
+        const rodTop = project(0, 2.66, 0);
+        const rodBaseY = domeTop.y + (cShoulder.y - domeTop.y) * 0.35;
+        const rodW = Math.max(1.8, cShoulder.scale * 0.022);
+        const rodGrad = ctx.createLinearGradient(cShoulder.x - rodW * 0.5, 0, cShoulder.x + rodW * 0.5, 0);
+        rodGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.42, colW * 0.24));
+        rodGrad.addColorStop(0.38, shadeBrass(BRASS_BRIGHT, 0.76 + chimes.ambientWarmth * 0.34, colW * 0.56));
+        rodGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.4, colW * 0.22));
+        ctx.fillStyle = rodGrad;
+        ctx.fillRect(cShoulder.x - rodW * 0.5, rodTop.y, rodW, rodBaseY - rodTop.y);
+
+        // Rounded spun-brass shoulder dome capping the lower column where the pivot pin attaches
+        const domeW = wShoulder * 1.04;
+        const domeBaseRy = Math.max(1.8, wShoulder * Math.max(0.24, Math.abs(camera.pitchSin) * 0.72));
+        const domeGrad = ctx.createLinearGradient(cShoulder.x - domeW, 0, cShoulder.x + domeW, 0);
+        domeGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.44, colW * 0.28));
+        domeGrad.addColorStop(0.28, shadeBrass(BRASS_BRIGHT, 0.84 + chimes.ambientWarmth * 0.4, colW * 0.74));
+        domeGrad.addColorStop(0.56, shadeBrass(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.32, colW * 0.46));
+        domeGrad.addColorStop(0.8, shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.36, colW * 0.58));
+        domeGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.4, colW * 0.26));
+
+        ctx.fillStyle = domeGrad;
+        ctx.beginPath();
+        ctx.moveTo(cShoulder.x - domeW, cShoulder.y);
+        ctx.bezierCurveTo(
+          cShoulder.x - domeW, domeTop.y + (cShoulder.y - domeTop.y) * 0.15,
+          cShoulder.x - domeW * 0.52, domeTop.y,
+          cShoulder.x, domeTop.y
+        );
+        ctx.bezierCurveTo(
+          cShoulder.x + domeW * 0.52, domeTop.y,
+          cShoulder.x + domeW, domeTop.y + (cShoulder.y - domeTop.y) * 0.15,
+          cShoulder.x + domeW, cShoulder.y
+        );
+        ctx.ellipse(cShoulder.x, cShoulder.y, domeW, domeBaseRy, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+
+        // Soft upper-left highlight arc along the rounded shoulder curve
+        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.8 + chimes.ambientWarmth * 0.36, colW * 0.62, 0.55);
+        ctx.lineWidth = Math.max(0.8, cShoulder.scale * 0.01);
+        ctx.beginPath();
+        ctx.moveTo(cShoulder.x - domeW * 0.78, cShoulder.y - (cShoulder.y - domeTop.y) * 0.28);
+        ctx.quadraticCurveTo(
+          cShoulder.x - domeW * 0.46, domeTop.y + (cShoulder.y - domeTop.y) * 0.08,
+          cShoulder.x - domeW * 0.12, domeTop.y + (cShoulder.y - domeTop.y) * 0.04
+        );
+        ctx.stroke();
+
+        // C) Slightly wider rotating hollow upper brass sleeve hanging down over the inner rod
+        const sleeveBotY = 2.62;
+        const sBot = project(0, sleeveBotY, 0);
+        const sTop = project(0, CHIME_FAN_Y + 0.06, 0);
+        const swBot = Math.max(5.0, sBot.scale * 0.072);
+        const swTop = Math.max(3.2, sTop.scale * 0.048);
+        const slvW = sampleChimeWarmth(0, 3.15, 0);
+        // Subtle rotating metallic highlight streak so it clearly reads as spinning independently
+        const rotHighlight = 0.5 + 0.28 * Math.sin(chimes.angle * 2);
+
+        const slvGrad = ctx.createLinearGradient(sBot.x - swBot, 0, sBot.x + swBot, 0);
+        slvGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.44, slvW * 0.26));
+        slvGrad.addColorStop(Math.max(0.14, rotHighlight - 0.16), shadeBrass(BRASS_BRIGHT, 0.78 + chimes.ambientWarmth * 0.36, slvW * 0.66));
+        slvGrad.addColorStop(Math.min(0.86, rotHighlight + 0.12), shadeBrass(BRASS_MID, 0.56 + chimes.ambientWarmth * 0.28, slvW * 0.42));
+        slvGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.4, slvW * 0.24));
+        ctx.fillStyle = slvGrad;
+        ctx.beginPath();
+        ctx.moveTo(sBot.x - swBot, sBot.y);
+        ctx.lineTo(sTop.x - swTop, sTop.y);
+        ctx.lineTo(sTop.x + swTop, sTop.y);
+        ctx.lineTo(sBot.x + swBot, sBot.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark recessed hollow shadow rim + brass lip collar at the bottom of the hanging sleeve
+        const lipRy = Math.max(2, swBot * Math.max(0.22, Math.abs(camera.pitchSin) * 1.1));
+        ctx.fillStyle = shadeBrass(BRASS_DARK, 0.28, slvW * 0.18);
+        ctx.beginPath();
+        ctx.ellipse(sBot.x, sBot.y + 0.8, swBot * 0.98, lipRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.34, slvW * 0.6);
+        ctx.lineWidth = Math.max(1.2, sBot.scale * 0.016);
+        ctx.beginPath();
+        ctx.ellipse(sBot.x, sBot.y, swBot * 1.06, lipRy * 0.92, 0, 0.05, Math.PI - 0.05);
+        ctx.stroke();
+
+        // Machined 3D cylindrical brass collar ferrule where the 3 reindeer arms attach
+        const rhTop = project(0, CHIME_RING_Y + 0.036, 0);
+        const rhMid = project(0, CHIME_RING_Y, 0);
+        const rhBot = project(0, CHIME_RING_Y - 0.036, 0);
+        const rhW = Math.max(5.8, rhMid.scale * 0.104);
+        const rhRy = Math.max(1.6, rhW * Math.abs(camera.pitchSin) * 1.12);
+        const ferruleGrad = ctx.createLinearGradient(rhMid.x - rhW, 0, rhMid.x + rhW, 0);
+        ferruleGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.42, slvW * 0.25));
+        ferruleGrad.addColorStop(Math.max(0.14, rotHighlight - 0.18), shadeBrass(BRASS_BRIGHT, 0.82 + chimes.ambientWarmth * 0.36, slvW * 0.68));
+        ferruleGrad.addColorStop(Math.min(0.86, rotHighlight + 0.14), shadeBrass(BRASS_MID, 0.54 + chimes.ambientWarmth * 0.28, slvW * 0.4));
+        ferruleGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.38, slvW * 0.22));
+
+        // Ferrule body wall
+        ctx.fillStyle = ferruleGrad;
+        ctx.beginPath();
+        ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(rhMid.x - rhW, rhTop.y, rhW * 2, rhBot.y - rhTop.y);
+
+        // Beveled upper lip ring (only visible when camera is above collar center)
+        if (camera.posY >= CHIME_RING_Y) {
+          ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.34, slvW * 0.58);
+          ctx.beginPath();
+          ctx.ellipse(rhTop.x, rhTop.y, rhW, rhRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Subtle inner recess around the hanging sleeve shaft
+          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.46, slvW * 0.24, 0.55);
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.ellipse(rhTop.x, rhTop.y, rhW * 0.62, Math.max(1, rhRy * 0.62), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Crisp metallic bottom bevel highlight
+        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.32, slvW * 0.56, 0.68);
+        ctx.lineWidth = Math.max(0.9, rhMid.scale * 0.012);
+        ctx.beginPath();
+        ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0.06, Math.PI - 0.06);
+        ctx.stroke();
 
         // Stationary large embossed 8-pointed brass star mounted front-and-center
         drawChimeCenterStar();
 
         // 4. Front elements in front of central brass spire (strictly sorted by camera Z)
+        drawCarouselSpokes("front");
         drawCarouselRing("front");
         for (const item of frontItems) item.draw();
 
