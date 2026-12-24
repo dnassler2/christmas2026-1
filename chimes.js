@@ -1553,8 +1553,9 @@ window.createChimesSim = function createChimesSim(shared) {
 
         // C) Slightly wider rotating hollow upper brass sleeve hanging down over the inner rod
         const sleeveBotY = 2.62;
+        const sleeveTopY = CHIME_FAN_Y + 0.06;
         const sBot = project(0, sleeveBotY, 0);
-        const sTop = project(0, CHIME_FAN_Y + 0.06, 0);
+        const sTop = project(0, sleeveTopY, 0);
         const swBot = Math.max(5.0, sBot.scale * 0.072);
         const swTop = Math.max(3.2, sTop.scale * 0.048);
         const slvW = sampleChimeWarmth(0, 3.15, 0);
@@ -1566,66 +1567,113 @@ window.createChimesSim = function createChimesSim(shared) {
         slvGrad.addColorStop(Math.max(0.14, rotHighlight - 0.16), shadeBrass(BRASS_BRIGHT, 0.78 + chimes.ambientWarmth * 0.36, slvW * 0.66));
         slvGrad.addColorStop(Math.min(0.86, rotHighlight + 0.12), shadeBrass(BRASS_MID, 0.56 + chimes.ambientWarmth * 0.28, slvW * 0.42));
         slvGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.4, slvW * 0.24));
-        ctx.fillStyle = slvGrad;
-        ctx.beginPath();
-        ctx.moveTo(sBot.x - swBot, sBot.y);
-        ctx.lineTo(sTop.x - swTop, sTop.y);
-        ctx.lineTo(sTop.x + swTop, sTop.y);
-        ctx.lineTo(sBot.x + swBot, sBot.y);
-        ctx.closePath();
-        ctx.fill();
 
-        // Dark recessed hollow shadow rim + brass lip collar at the bottom of the hanging sleeve
-        const lipRy = Math.max(2, swBot * Math.max(0.22, Math.abs(camera.pitchSin) * 1.1));
-        ctx.fillStyle = shadeBrass(BRASS_DARK, 0.28, slvW * 0.18);
-        ctx.beginPath();
-        ctx.ellipse(sBot.x, sBot.y + 0.8, swBot * 0.98, lipRy, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.34, slvW * 0.6);
-        ctx.lineWidth = Math.max(1.2, sBot.scale * 0.016);
-        ctx.beginPath();
-        ctx.ellipse(sBot.x, sBot.y, swBot * 1.06, lipRy * 0.92, 0, 0.05, Math.PI - 0.05);
-        ctx.stroke();
-
-        // Machined 3D cylindrical brass collar ferrule where the 3 reindeer arms attach
-        const rhTop = project(0, CHIME_RING_Y + 0.036, 0);
+        // Machined 3D cylindrical brass collar ferrule metrics
+        const rhTopY = CHIME_RING_Y + 0.036;
+        const rhTop = project(0, rhTopY, 0);
         const rhMid = project(0, CHIME_RING_Y, 0);
         const rhBot = project(0, CHIME_RING_Y - 0.036, 0);
         const rhW = Math.max(5.8, rhMid.scale * 0.104);
         const rhRy = Math.max(1.6, rhW * Math.abs(camera.pitchSin) * 1.12);
+        const collarT = (rhTopY - sleeveBotY) / (sleeveTopY - sleeveBotY);
+        const swAtCollar = swBot + (swTop - swBot) * collarT;
+        const holeRy = Math.max(0.9, rhRy * (swAtCollar / rhW));
+
         const ferruleGrad = ctx.createLinearGradient(rhMid.x - rhW, 0, rhMid.x + rhW, 0);
         ferruleGrad.addColorStop(0, shadeBrass(BRASS_DARK, 0.42, slvW * 0.25));
         ferruleGrad.addColorStop(Math.max(0.14, rotHighlight - 0.18), shadeBrass(BRASS_BRIGHT, 0.82 + chimes.ambientWarmth * 0.36, slvW * 0.68));
         ferruleGrad.addColorStop(Math.min(0.86, rotHighlight + 0.14), shadeBrass(BRASS_MID, 0.54 + chimes.ambientWarmth * 0.28, slvW * 0.4));
         ferruleGrad.addColorStop(1, shadeBrass(BRASS_DARK, 0.38, slvW * 0.22));
 
-        // Ferrule body wall
-        ctx.fillStyle = ferruleGrad;
-        ctx.beginPath();
-        ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillRect(rhMid.x - rhW, rhTop.y, rhW * 2, rhBot.y - rhTop.y);
+        // Helper for the dark recessed hollow bottom lip of the hanging sleeve
+        const drawSleeveBottomLip = () => {
+          const lipRy = Math.max(2, swBot * Math.max(0.22, Math.abs(camera.pitchSin) * 1.1));
+          ctx.fillStyle = shadeBrass(BRASS_DARK, 0.28, slvW * 0.18);
+          ctx.beginPath();
+          ctx.ellipse(sBot.x, sBot.y + 0.8, swBot * 0.98, lipRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.34, slvW * 0.6);
+          ctx.lineWidth = Math.max(1.2, sBot.scale * 0.016);
+          ctx.beginPath();
+          ctx.ellipse(sBot.x, sBot.y, swBot * 1.06, lipRy * 0.92, 0, 0.05, Math.PI - 0.05);
+          ctx.stroke();
+        };
 
-        // Beveled upper lip ring (only visible when camera is above collar center)
         if (camera.posY >= CHIME_RING_Y) {
+          // Looking down from above:
+          // 1) Lower sleeve section below the collar ferrule + bottom hollow lip
+          ctx.fillStyle = slvGrad;
+          ctx.beginPath();
+          ctx.moveTo(sBot.x - swBot, sBot.y);
+          ctx.lineTo(rhTop.x - swAtCollar, rhTop.y);
+          ctx.lineTo(rhTop.x + swAtCollar, rhTop.y);
+          ctx.lineTo(sBot.x + swBot, sBot.y);
+          ctx.closePath();
+          ctx.fill();
+          drawSleeveBottomLip();
+
+          // 2) Collar ferrule body wall + top flat rim (back half goes behind upper sleeve)
+          ctx.fillStyle = ferruleGrad;
+          ctx.beginPath();
+          ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillRect(rhMid.x - rhW, rhTop.y, rhW * 2, rhBot.y - rhTop.y);
+
           ctx.fillStyle = shadeBrass(BRASS_BRIGHT, 0.72 + chimes.ambientWarmth * 0.34, slvW * 0.58);
           ctx.beginPath();
           ctx.ellipse(rhTop.x, rhTop.y, rhW, rhRy, 0, 0, Math.PI * 2);
           ctx.fill();
-          // Subtle inner recess around the hanging sleeve shaft
-          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.46, slvW * 0.24, 0.55);
-          ctx.lineWidth = 0.8;
+
+          // Crisp metallic bottom bevel highlight
+          ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.32, slvW * 0.56, 0.68);
+          ctx.lineWidth = Math.max(0.9, rhMid.scale * 0.012);
           ctx.beginPath();
-          ctx.ellipse(rhTop.x, rhTop.y, rhW * 0.62, Math.max(1, rhRy * 0.62), 0, 0, Math.PI * 2);
+          ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0.06, Math.PI - 0.06);
+          ctx.stroke();
+
+          // 3) Upper sleeve rising cleanly OUT of the center of the collar ferrule's top face
+          ctx.fillStyle = slvGrad;
+          ctx.beginPath();
+          ctx.moveTo(rhTop.x - swAtCollar, rhTop.y);
+          ctx.lineTo(sTop.x - swTop, sTop.y);
+          ctx.lineTo(sTop.x + swTop, sTop.y);
+          ctx.lineTo(rhTop.x + swAtCollar, rhTop.y);
+          ctx.ellipse(rhTop.x, rhTop.y, swAtCollar, holeRy, 0, 0, Math.PI);
+          ctx.closePath();
+          ctx.fill();
+
+          // Subtle front crease where the sleeve seats into the collar top face
+          ctx.strokeStyle = shadeBrass(BRASS_DARK, 0.46, slvW * 0.24, 0.58);
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.ellipse(rhTop.x, rhTop.y, swAtCollar, holeRy, 0, 0.06, Math.PI - 0.06);
+          ctx.stroke();
+        } else {
+          // Looking from eye-level or below: full sleeve first, ferrule wraps in front
+          ctx.fillStyle = slvGrad;
+          ctx.beginPath();
+          ctx.moveTo(sBot.x - swBot, sBot.y);
+          ctx.lineTo(sTop.x - swTop, sTop.y);
+          ctx.lineTo(sTop.x + swTop, sTop.y);
+          ctx.lineTo(sBot.x + swBot, sBot.y);
+          ctx.closePath();
+          ctx.fill();
+          drawSleeveBottomLip();
+
+          // Ferrule body wall
+          ctx.fillStyle = ferruleGrad;
+          ctx.beginPath();
+          ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillRect(rhMid.x - rhW, rhTop.y, rhW * 2, rhBot.y - rhTop.y);
+
+          // Crisp metallic bottom bevel highlight
+          ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.32, slvW * 0.56, 0.68);
+          ctx.lineWidth = Math.max(0.9, rhMid.scale * 0.012);
+          ctx.beginPath();
+          ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0.06, Math.PI - 0.06);
           ctx.stroke();
         }
-
-        // Crisp metallic bottom bevel highlight
-        ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.74 + chimes.ambientWarmth * 0.32, slvW * 0.56, 0.68);
-        ctx.lineWidth = Math.max(0.9, rhMid.scale * 0.012);
-        ctx.beginPath();
-        ctx.ellipse(rhBot.x, rhBot.y, rhW, rhRy, 0, 0.06, Math.PI - 0.06);
-        ctx.stroke();
 
         // Stationary large embossed 8-pointed brass star mounted front-and-center
         drawChimeCenterStar();
