@@ -82,7 +82,7 @@ window.createChimesSim = function createChimesSim(shared) {
           swing: 0,
           swingVel: 0,
           ringPulse: 0,
-          pitchHz: 2093.0, // Matching C7 delicate crystalline bell pitch on both bells
+          pitchHz: 2793.8, // Matching F7 bright delicate crystalline bell pitch on both bells
         });
       }
 
