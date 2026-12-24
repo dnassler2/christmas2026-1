@@ -1221,7 +1221,7 @@
       window.addEventListener("wheel", revealHudTemporarily, { passive: true });
       scheduleHudIdle();
 
-      function setMode(nextMode) {
+      function setMode(nextMode, updateUrl = true) {
         if (nextMode !== "pyramid" && nextMode !== "chimes") return;
         state.mode = nextMode;
         const isChimes = nextMode === "chimes";
@@ -1233,11 +1233,40 @@
         panelTitle.textContent = isChimes ? "Angel Chimes" : "Weihnachtspyramide";
         panelSub.textContent = isChimes ? "Engelspiel / Änglaspel" : "Erzgebirge Simulation";
         soundLabel.textContent = isChimes ? "Bell Chimes & Crackle" : "Wooden Creak & Crackle";
+        document.title = isChimes
+          ? "Angel Chimes — Engelspiel / Änglaspel"
+          : "Weihnachtspyramide — Wooden Christmas Pyramid";
         chimeCandlesRow.classList.toggle("visible", isChimes);
+
+        if (updateUrl) {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set("mode", nextMode);
+            window.history.replaceState(null, "", url.toString());
+          } catch (_) {
+            // Ignore history API restrictions in sandboxed/file contexts
+          }
+        }
 
         state.hoveredCandle = -1;
         chimes.hoveredCandle = -1;
         updateHudMetrics();
+      }
+
+      function readInitialModeFromUrl() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const raw = (params.get("mode") || "").trim().toLowerCase();
+          if (raw === "chimes" || raw === "angelchimes" || raw === "angel-chimes" || raw === "angel") {
+            return "chimes";
+          }
+          if (raw === "pyramid") {
+            return "pyramid";
+          }
+        } catch (_) {
+          // Fall through to default mode
+        }
+        return "pyramid";
       }
 
       function updateHudMetrics() {
@@ -1572,7 +1601,8 @@
         requestAnimationFrame(loop);
       }
 
-      updateHudMetrics();
+      const initialMode = readInitialModeFromUrl();
+      setMode(initialMode, false);
       requestAnimationFrame(loop);
     })();
   </script>
