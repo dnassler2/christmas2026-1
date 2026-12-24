@@ -26,8 +26,8 @@ window.createChimesSim = function createChimesSim(shared) {
       const CHIME_FAN_Y = 3.82;
       const CHIME_FAN_R = 0.78;
       const CHIME_RING_Y = 2.74;
-      const CHIME_RING_R = 0.72; // Aligns directly above the inner rim edge of each dome bell (0.98 - 0.25)
-      const CHIME_BELL_R = 0.98;
+      const CHIME_RING_R = 0.72; // Aligns directly at the inner rim edge of each dome bell (1.07 - 0.34)
+      const CHIME_BELL_R = 1.07;
       const CHIME_BELL_Y = 2.02;
       const CHIME_STAR_Y = 1.78;
       const CHIME_NUM_ANGELS = 3; // 3 flying cherubs blowing long trumpets
@@ -94,6 +94,8 @@ window.createChimesSim = function createChimesSim(shared) {
           sway: 0,
           swayVel: 0,
           strikeKick: 0,
+          wireSwing: 0,
+          wireSwingVel: 0,
         });
       }
 
@@ -223,6 +225,12 @@ window.createChimesSim = function createChimesSim(shared) {
           angel.sway += angel.swayVel * dt;
           if (angel.strikeKick > 0) angel.strikeKick = Math.max(0, angel.strikeKick - dt * 4.2);
 
+          // Damped pendulum physics for the hanging vertical striker wire
+          // Subtle backward lag from carousel rotation + lively oscillation after tapping a bell
+          const wireRest = -Math.min(0.18, Math.abs(chimes.omega) * 0.055) * Math.sign(chimes.omega || 1);
+          angel.wireSwingVel += ((wireRest - angel.wireSwing) * 42 - angel.wireSwingVel * 2.8) * dt;
+          angel.wireSwing = Math.max(-1.05, Math.min(1.05, angel.wireSwing + angel.wireSwingVel * dt));
+
           const prevA = normMod(chimes.prevAngle + angel.baseAngle - 0.18);
           const currA = normMod(chimes.angle + angel.baseAngle - 0.18);
 
@@ -235,9 +243,12 @@ window.createChimesSim = function createChimesSim(shared) {
               crossed = currA < prevA ? (bA >= currA && bA < prevA) : (bA >= currA || bA < prevA);
             }
             if (crossed) {
-              bell.swingVel += (chimes.omega >= 0 ? 1 : -1) * (1.8 + speedRatio * 2.2);
+              const dir = chimes.omega >= 0 ? 1 : -1;
+              bell.swingVel += dir * (2.2 + speedRatio * 2.4);
               bell.ringPulse = 1.0;
               angel.strikeKick = 1.0;
+              // Gentle rebound impulse so the striker wire subtly bounces inward off the bell rim
+              angel.wireSwingVel = -dir * (2.4 + speedRatio * 1.8);
               playChimeBell(bell.index, speedRatio);
             }
           }
@@ -561,9 +572,9 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.translate(bellCenter.x, bellCenter.y);
         ctx.rotate(bell.swing * 0.14);
 
-        const rw = s * 0.25;
-        const rh = Math.max(4, rw * Math.max(0.24, Math.abs(camera.pitchSin) * 1.15));
-        const domeH = s * 0.075;
+        const rw = s * 0.34;
+        const rh = Math.max(5, rw * Math.max(0.24, Math.abs(camera.pitchSin) * 1.15));
+        const domeH = s * 0.102;
 
         // Underside rim shadow
         ctx.fillStyle = shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.32, w * 0.35);
@@ -887,8 +898,15 @@ window.createChimesSim = function createChimesSim(shared) {
         // edge of each dome bell (CHIME_RING_R ≈ CHIME_BELL_R - bellRadius), never through it.
         const pinTop = project(ax, CHIME_RING_Y + 0.16, az);
         const dropTop = project(ax, CHIME_RING_Y - 0.05, az);
-        const kick = angel.strikeKick * 0.035;
-        const dropBot = project(ax + tx * kick, CHIME_BELL_Y + 0.02, az + tz * kick);
+        // Subtle pendulum arc: gentle inward deflection off the bell rim with soft follow-through
+        const swingTang = (angel.wireSwing || 0) * 0.04;
+        const swingRad = -Math.abs(angel.wireSwing || 0) * 0.11;
+        const swingLift = Math.pow(angel.wireSwing || 0, 2) * 0.04;
+        const dropBot = project(
+          ax + tx * swingTang + nx * swingRad,
+          CHIME_BELL_Y + 0.02 + swingLift,
+          az + tz * swingTang + nz * swingRad
+        );
 
         ctx.strokeStyle = shadeBrass(BRASS_MID, 0.6 + chimes.ambientWarmth * 0.38, w * 0.56);
         ctx.lineWidth = Math.max(1.1, dropTop.scale * 0.012);
@@ -1153,43 +1171,75 @@ window.createChimesSim = function createChimesSim(shared) {
         for (const b of blades) if (b.depth >= 0) drawBlade(b);
       }
 
+      /**
+       * Renders delicate, layered, curling pale smoke-like thermal trails rising
+       * from each lit taper, drifting with the wind and swirling gently past the blades.
+       */
       function drawChimeAirflow() {
         if (!state.showAirflow) return;
         const t = state.time;
         ctx.save();
         ctx.globalCompositeOperation = "screen";
+
+        const layers = [
+          // [lineWidth, alphaScale, freq, ampScale, phaseOffset, rgb]
+          [13.0, 0.026, 3.8, 1.15, 0.0, [218, 208, 196]], // diffused pale smoke veil
+          [4.2, 0.044, 5.4, 0.95, 1.7, [232, 222, 208]],  // soft curling smoke ribbon
+          [1.5, 0.062, 6.8, 0.78, 3.4, [242, 234, 218]],  // delicate fine inner tendril
+        ];
+
         for (const c of chimes.candles) {
           if (c.intensity < 0.08) continue;
-          const startY = c.baseY + c.height + 0.24;
-          const endY = CHIME_FAN_Y + 0.42;
-          const steps = 16;
+          const startY = c.baseY + c.height + 0.22;
+          const endY = CHIME_FAN_Y + 0.56;
+          const steps = 24;
           const sp = project(c.x, startY, c.z);
           const ep = project(c.x, endY, c.z);
-          ctx.beginPath();
-          for (let s = 0; s <= steps; s++) {
-            const u = s / steps;
-            const y = startY + (endY - startY) * u;
-            const waveX = Math.sin(u * 4.8 - t * 2.8 + c.phase) * (0.03 + u * (0.12 + state.wind.speed * 0.22));
-            const waveZ = Math.cos(u * 4.2 - t * 2.3 + c.phase) * (0.025 + u * (0.08 + state.wind.speed * 0.14));
-            const pull = 1 - u * 0.18;
-            const p = project(
-              c.x * pull + waveX + state.wind.x * u * (0.3 + u * 0.95),
-              y,
-              c.z * pull + waveZ + state.wind.z * u * (0.3 + u * 0.95)
-            );
-            if (s === 0) ctx.moveTo(p.x, p.y);
-            else ctx.lineTo(p.x, p.y);
+
+          for (const [lw, aBase, freq, ampScale, phaseOff, rgb] of layers) {
+            ctx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              const y = startY + (endY - startY) * u;
+              const env = Math.pow(u, 0.85);
+              const waveX =
+                (Math.sin(u * freq - t * 2.1 + c.phase + phaseOff) * 0.085 +
+                  Math.sin(u * (freq * 1.9) - t * 3.1 + c.phase * 1.4 + phaseOff) * 0.028) *
+                env * ampScale * (1 + state.wind.speed * 0.75);
+              const waveZ =
+                Math.cos(u * (freq * 0.9) - t * 1.8 + c.phase + phaseOff) *
+                0.06 * env * ampScale * (1 + state.wind.speed * 0.55);
+
+              // Subtle swirl twist as rising trails pass through the spinning turbine blades
+              const nearFan = Math.exp(-Math.pow((y - CHIME_FAN_Y) / 0.42, 2));
+              const swirl = nearFan * chimes.omega * 0.08;
+              const pull = 1 - u * 0.16;
+              const baseX = c.x * pull;
+              const baseZ = c.z * pull;
+              const rx = baseX * Math.cos(swirl) - baseZ * Math.sin(swirl);
+              const rz = baseX * Math.sin(swirl) + baseZ * Math.cos(swirl);
+
+              const p = project(
+                rx + waveX + state.wind.x * u * (0.28 + u * 0.95) + c.swayX * 0.09 * (1 - u),
+                y,
+                rz + waveZ + state.wind.z * u * (0.28 + u * 0.95) + c.swayZ * 0.09 * (1 - u)
+              );
+              if (s === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            const grad = ctx.createLinearGradient(sp.x, sp.y, ep.x, ep.y);
+            const a = aBase * c.intensity;
+            grad.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+            grad.addColorStop(0.16, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a * 0.9})`);
+            grad.addColorStop(0.58, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a * 0.65})`);
+            grad.addColorStop(0.84, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a * 0.28})`);
+            grad.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = lw;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.stroke();
           }
-          const grad = ctx.createLinearGradient(sp.x, sp.y, ep.x, ep.y);
-          const a = 0.062 * c.intensity;
-          grad.addColorStop(0, "rgba(255, 206, 130, 0)");
-          grad.addColorStop(0.22, `rgba(255, 198, 122, ${a})`);
-          grad.addColorStop(0.7, `rgba(255, 166, 86, ${a * 0.65})`);
-          grad.addColorStop(1, "rgba(255, 136, 56, 0)");
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 8.5;
-          ctx.lineCap = "round";
-          ctx.stroke();
         }
         ctx.restore();
       }
