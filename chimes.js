@@ -536,10 +536,10 @@ window.createChimesSim = function createChimesSim(shared) {
       }
 
       /**
-       * Draws a stationary horizontal arm extending left/right behind the star, curving
-       * up at the tip to hold a shallow, upward-facing dome brass bell with a central pin.
+       * Draws the stationary horizontal bell support arm (always rendered behind
+       * the center 8-pointed star so it never cuts across the star's front face).
        */
-      function drawChimeBell(bell) {
+      function drawChimeBellArm(bell) {
         const bx = Math.cos(bell.angle) * CHIME_BELL_R;
         const bz = Math.sin(bell.angle) * CHIME_BELL_R;
         const armBase = project(0, CHIME_STAR_Y - 0.08, 0);
@@ -548,7 +548,6 @@ window.createChimesSim = function createChimesSim(shared) {
         const w = sampleChimeWarmth(bx, CHIME_BELL_Y, bz);
         const s = bellCenter.scale;
 
-        // Horizontal arm curving cleanly up at the tip
         ctx.strokeStyle = shadeBrass(BRASS_BRIGHT, 0.58 + chimes.ambientWarmth * 0.42, w * 0.62);
         ctx.lineWidth = Math.max(2.6, s * 0.042);
         ctx.lineCap = "round";
@@ -566,6 +565,17 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.lineTo(armFlat.x, armFlat.y + 1.4);
         ctx.quadraticCurveTo(bx * 0.96 < 0 ? bellCenter.x - s * 0.02 : bellCenter.x + s * 0.02, armFlat.y + 1.4, bellCenter.x, bellCenter.y + s * 0.03 + 1.4);
         ctx.stroke();
+      }
+
+      /**
+       * Draws the shallow, upward-facing dome brass bell with a small central pin.
+       */
+      function drawChimeBell(bell) {
+        const bx = Math.cos(bell.angle) * CHIME_BELL_R;
+        const bz = Math.sin(bell.angle) * CHIME_BELL_R;
+        const bellCenter = project(bx, CHIME_BELL_Y, bz);
+        const w = sampleChimeWarmth(bx, CHIME_BELL_Y, bz);
+        const s = bellCenter.scale;
 
         // Shallow, upward-facing dome brass bell with a small central pin
         ctx.save();
@@ -1312,6 +1322,9 @@ window.createChimesSim = function createChimesSim(shared) {
 
         // 2. Back elements behind central brass flared spire
         for (const c of backCandles) drawChimeCandle(c);
+        // Draw ALL stationary bell arms before both bell domes and the center star
+        // so arms never overlap either the bells or the star's front face.
+        for (const b of chimes.bells) drawChimeBellArm(b);
         for (const b of backBells) drawChimeBell(b);
         drawCarouselRing("back");
         for (const a of backAngels) drawChimeAngel(a);
