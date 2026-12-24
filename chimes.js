@@ -24,10 +24,10 @@ window.createChimesSim = function createChimesSim(shared) {
       const CHIME_CANDLE_R = 0.72;
       const CHIME_BASE_Y = 0.14;
       const CHIME_FAN_Y = 3.82;
-      const CHIME_FAN_R = 0.78;
+      const CHIME_FAN_R = 0.62;
       const CHIME_RING_Y = 2.74;
-      const CHIME_RING_R = 0.72; // Aligns directly at the inner rim edge of each dome bell (1.07 - 0.34)
-      const CHIME_BELL_R = 1.07;
+      const CHIME_RING_R = 0.72; // Aligns directly at the inner rim edge of each dome bell (0.98 - 0.25)
+      const CHIME_BELL_R = 0.98;
       const CHIME_BELL_Y = 2.02;
       const CHIME_STAR_Y = 1.78;
       const CHIME_NUM_ANGELS = 3; // 3 flying cherubs blowing long trumpets
@@ -543,7 +543,7 @@ window.createChimesSim = function createChimesSim(shared) {
         const bx = Math.cos(bell.angle) * CHIME_BELL_R;
         const bz = Math.sin(bell.angle) * CHIME_BELL_R;
         const armBase = project(0, CHIME_STAR_Y - 0.08, 0);
-        const armFlat = project(bx * 0.80, CHIME_STAR_Y - 0.08, bz * 0.80);
+        const armFlat = project(bx * 0.66, CHIME_STAR_Y - 0.08, bz * 0.66);
         const bellCenter = project(bx, CHIME_BELL_Y, bz);
         const w = sampleChimeWarmth(bx, CHIME_BELL_Y, bz);
         const s = bellCenter.scale;
@@ -582,9 +582,9 @@ window.createChimesSim = function createChimesSim(shared) {
         ctx.translate(bellCenter.x, bellCenter.y);
         ctx.rotate(bell.swing * 0.14);
 
-        const rw = s * 0.34;
-        const rh = Math.max(5, rw * Math.max(0.24, Math.abs(camera.pitchSin) * 1.15));
-        const domeH = s * 0.102;
+        const rw = s * 0.25;
+        const rh = Math.max(4, rw * Math.max(0.24, Math.abs(camera.pitchSin) * 1.15));
+        const domeH = s * 0.075;
 
         // Underside rim shadow
         ctx.fillStyle = shadeBrass(BRASS_DARK, 0.44 + chimes.ambientWarmth * 0.32, w * 0.35);
@@ -1095,7 +1095,7 @@ window.createChimesSim = function createChimesSim(shared) {
           const tanZ = dirX;
           const rIn = 0.035; // Connects blades directly into the top of the tapered brass spire
           const rOut = CHIME_FAN_R;
-          const hw = 0.13;
+          const hw = 0.105;
 
           // Mirrored pitch so positive pitch raises the trailing (-tan) edge and
           // rising candle heat physically pushes the stamped-brass blades forward (+tan).
