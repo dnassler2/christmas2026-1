@@ -15,6 +15,7 @@ window.createChimesSim = function createChimesSim(shared) {
     toCamXZ,
     updateAudio,
     playChimeBell,
+    playCandlePuff,
   } = shared;
 
       /* =====================================================================
@@ -38,6 +39,8 @@ window.createChimesSim = function createChimesSim(shared) {
         prevAngle: 0.45,
         omega: 2.6,
         maxSpeedMult: 2.0, // controllable ceiling (0.5x – 2.5x)
+        effectiveMaxSpeed: 2.0, // live ceiling reduced as candles burn down
+        burnRate: 1.0, // 0 = off, 1.0 = natural (~3.7 min), up to 10.0 fast
         ambientWarmth: 1,
         hoveredCandle: -1,
         candles: [],
@@ -49,13 +52,18 @@ window.createChimesSim = function createChimesSim(shared) {
       // 4 symmetric tall slim chime tapers placed at 45°, 135°, 225°, 315°
       for (let i = 0; i < CHIME_NUM_CANDLES; i++) {
         const theta = (i / CHIME_NUM_CANDLES) * Math.PI * 2 + Math.PI / 4;
+        const initH = 1.02 + (i % 2 === 0 ? 0.04 : 0);
         chimes.candles.push({
           index: i,
           theta,
           x: Math.cos(theta) * CHIME_CANDLE_R,
           z: Math.sin(theta) * CHIME_CANDLE_R,
           baseY: CHIME_BASE_Y + 0.08,
-          height: 1.02 + (i % 2 === 0 ? 0.04 : 0),
+          initialHeight: initH,
+          height: initH,
+          minHeight: 0.14 + Math.random() * 0.09, // slightly varied burn-out stub height
+          burnBias: 0.86 + Math.random() * 0.28, // slight natural wax variation per candle
+          burnedOut: false,
           lit: true,
           intensity: 1,
           flicker: 1,
@@ -150,6 +158,9 @@ window.createChimesSim = function createChimesSim(shared) {
         state.wind.z = Math.sin(windAngle) * windSpeed;
 
         let totalHeat = 0;
+        let sumLitRem = 0;
+        let litCount = 0;
+        const baseBurnRate = 0.0038; // height units/sec at burnRate = 1.0 (~3.7 min full candle)
         for (const c of chimes.candles) {
           const target = c.lit ? 1 : 0;
           c.intensity += (target - c.intensity) * Math.min(1, dt * (c.lit ? 4.4 : 6.0));
@@ -163,6 +174,29 @@ window.createChimesSim = function createChimesSim(shared) {
           c.localWindX = Math.cos(localDir) * localMag;
           c.localWindZ = Math.sin(localDir) * localMag;
           c.gustPulse = Math.min(2.0, localMag * 2.3 + gustBurst * 0.5);
+
+          // Uneven candle burn-down influenced by per-candle bias and passing air currents
+          if (c.lit && chimes.burnRate > 0) {
+            const windBoost = 1 + Math.min(1.4, localMag * 1.15) * (0.65 + 0.35 * Math.sin(t * 0.7 + c.phase));
+            const burnJitter = 0.82 + 0.36 * Math.abs(softNoise(t * 0.18 + c.phase * 1.9));
+            const dh = baseBurnRate * chimes.burnRate * c.burnBias * windBoost * burnJitter * dt;
+            c.height = Math.max(c.minHeight, c.height - dh);
+            if (c.height <= c.minHeight + 0.0005) {
+              c.height = c.minHeight;
+              c.lit = false;
+              c.burnedOut = true;
+              c.emberGlow = 1.0;
+              spawnChimeSmoke(c, 7);
+              if (playCandlePuff) playCandlePuff(false);
+            }
+          }
+
+          const span = Math.max(0.01, c.initialHeight - c.minHeight);
+          const rem = Math.max(0, Math.min(1, (c.height - c.minHeight) / span));
+          if (c.lit) {
+            sumLitRem += rem;
+            litCount++;
+          }
 
           const baseFlicker =
             0.94 + 0.07 * softNoise(t * 5.2 + c.phase) + 0.045 * softNoise(t * 13.7 + c.phase * 2.1);
@@ -183,7 +217,9 @@ window.createChimesSim = function createChimesSim(shared) {
           c.midSwayX += (c.swayX * 0.4 - c.midSwayX) * Math.min(1, dt * 15);
           c.midSwayZ += (c.swayZ * 0.4 - c.midSwayZ) * Math.min(1, dt * 15);
 
-          totalHeat += c.intensity * c.flicker;
+          // Shorter flames sit farther from the turbine and deliver gently less updraft heat
+          const heightHeatFactor = 0.55 + 0.45 * rem;
+          totalHeat += c.intensity * c.flicker * heightHeatFactor;
           if (!c.lit && c.emberGlow > 0.08 && Math.random() < dt * 11 * c.emberGlow) {
             spawnChimeSmoke(c, 1);
           }
@@ -194,8 +230,12 @@ window.createChimesSim = function createChimesSim(shared) {
         state.ambientWarmth = chimes.ambientWarmth;
 
         // Lightweight stamped-brass carousel rotational physics
-        // Scales drag ceiling cleanly by maxSpeedMult so 2.0× doubles steady-state RPM
-        const speedMult = Math.max(0.4, Math.min(3.0, chimes.maxSpeedMult || 2.0));
+        // Scales drag ceiling cleanly by maxSpeedMult, reduced smoothly as candles burn down
+        const baseMaxSpeed = Math.max(0.4, Math.min(3.0, chimes.maxSpeedMult || 2.0));
+        const avgRemaining = litCount > 0 ? sumLitRem / litCount : 0;
+        const heightSpeedFactor = 0.38 + 0.62 * Math.pow(avgRemaining, 0.85);
+        const speedMult = baseMaxSpeed * heightSpeedFactor;
+        chimes.effectiveMaxSpeed = speedMult;
         const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
         const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
         const updraftWave = 0.72 + 0.28 * softNoise(t * 0.25 + 0.4);

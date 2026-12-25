@@ -578,6 +578,20 @@
       </div>
     </div>
 
+    <div id="chimeBurnGroup" class="control-group" style="display: none;">
+      <div class="control-label">
+        <label for="chimeBurnSlider">Candle Burn Rate</label>
+        <span id="chimeBurnVal" class="val">1.0×</span>
+      </div>
+      <input id="chimeBurnSlider" type="range" min="0" max="10" step="0.5" value="1" />
+      <div class="pitch-scale">
+        <span>Off</span>
+        <span>1× Natural</span>
+        <span>10× Fast</span>
+      </div>
+      <button id="chimeReplaceBtn" class="ctrl-btn" style="width: 100%; margin-top: 8px;">Replace Candles</button>
+    </div>
+
     <div class="toggle-row">
       <label for="airflowToggle">Airflow Visualization</label>
       <label class="switch">
@@ -644,7 +658,7 @@
   </aside>
 
   <script src="pyramid.js?v=2"></script>
-  <script src="chimes.js?v=20"></script>
+  <script src="chimes.js?v=21"></script>
   <script>
     (() => {
       "use strict";
@@ -1145,6 +1159,7 @@
         toCamXZ,
         updateAudio,
         playChimeBell,
+        playCandlePuff,
       };
 
       const pyramidSim = window.createPyramidSim(shared);
@@ -1185,6 +1200,10 @@
       const chimeSpeedGroup = document.getElementById("chimeSpeedGroup");
       const chimeSpeedSlider = document.getElementById("chimeSpeedSlider");
       const chimeSpeedVal = document.getElementById("chimeSpeedVal");
+      const chimeBurnGroup = document.getElementById("chimeBurnGroup");
+      const chimeBurnSlider = document.getElementById("chimeBurnSlider");
+      const chimeBurnVal = document.getElementById("chimeBurnVal");
+      const chimeReplaceBtn = document.getElementById("chimeReplaceBtn");
       const airflowToggle = document.getElementById("airflowToggle");
       const particlesToggle = document.getElementById("particlesToggle");
       const zoomSlider = document.getElementById("zoomSlider");
@@ -1259,6 +1278,9 @@
         if (chimeSpeedGroup) {
           chimeSpeedGroup.style.display = isChimes ? "block" : "none";
         }
+        if (chimeBurnGroup) {
+          chimeBurnGroup.style.display = isChimes ? "block" : "none";
+        }
 
         if (updateUrl) {
           try {
@@ -1312,6 +1334,13 @@
           chimeCandleChips.forEach((chip, i) => {
             chip.classList.toggle("lit", Boolean(chimes.candles[i] && chimes.candles[i].lit));
           });
+          if (chimeSpeedVal) {
+            const eff = typeof chimes.effectiveMaxSpeed === "number" ? chimes.effectiveMaxSpeed : chimes.maxSpeedMult;
+            const anyShort = chimes.candles.some((c) => c.height < c.initialHeight - 0.04);
+            chimeSpeedVal.textContent = anyShort
+              ? `${eff.toFixed(1)}× / ${chimes.maxSpeedMult.toFixed(1)}×`
+              : `${chimes.maxSpeedMult.toFixed(1)}×`;
+          }
         }
 
         toggleAllCandlesBtn.textContent = litCount > 0 ? "Blow Out All" : "Light All";
@@ -1320,14 +1349,36 @@
         pausedBadge.classList.toggle("visible", state.paused);
       }
 
+      function replaceChimeCandles() {
+        for (const c of chimes.candles) {
+          c.height = c.initialHeight;
+          c.minHeight = 0.14 + Math.random() * 0.09;
+          c.burnBias = 0.86 + Math.random() * 0.28;
+          c.burnedOut = false;
+          c.lit = true;
+          c.emberGlow = 0;
+        }
+        if (audio.initialized) playCandlePuff(true);
+        updateHudMetrics();
+      }
+
       function toggleCandle(index) {
         if (state.mode === "chimes") {
           const c = chimes.candles[index];
           if (!c) return;
-          c.lit = !c.lit;
-          if (!c.lit) {
-            c.emberGlow = 1;
-            spawnChimeSmoke(c, 5);
+          if (c.burnedOut) {
+            c.height = c.initialHeight;
+            c.minHeight = 0.14 + Math.random() * 0.09;
+            c.burnBias = 0.86 + Math.random() * 0.28;
+            c.burnedOut = false;
+            c.lit = true;
+            c.emberGlow = 0;
+          } else {
+            c.lit = !c.lit;
+            if (!c.lit) {
+              c.emberGlow = 1;
+              spawnChimeSmoke(c, 5);
+            }
           }
           if (audio.initialized) playCandlePuff(c.lit);
           updateHudMetrics();
@@ -1348,6 +1399,12 @@
         if (state.mode === "chimes") {
           const anyLit = chimes.candles.some((c) => c.lit);
           for (const c of chimes.candles) {
+            if (!anyLit && c.burnedOut) {
+              c.height = c.initialHeight;
+              c.minHeight = 0.14 + Math.random() * 0.09;
+              c.burnBias = 0.86 + Math.random() * 0.28;
+              c.burnedOut = false;
+            }
             c.lit = !anyLit;
             if (!c.lit) {
               c.emberGlow = 1;
@@ -1409,6 +1466,14 @@
         chimes.maxSpeedMult = mult;
         chimeSpeedVal.textContent = `${mult.toFixed(1)}×`;
       });
+
+      chimeBurnSlider.addEventListener("input", () => {
+        const rate = Number(chimeBurnSlider.value);
+        chimes.burnRate = rate;
+        chimeBurnVal.textContent = rate === 0 ? "Off" : `${rate.toFixed(1)}×`;
+      });
+
+      chimeReplaceBtn.addEventListener("click", replaceChimeCandles);
 
       airflowToggle.addEventListener("change", () => {
         state.showAirflow = airflowToggle.checked;
