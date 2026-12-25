@@ -36,7 +36,8 @@ window.createChimesSim = function createChimesSim(shared) {
       const chimes = {
         angle: 0.45,
         prevAngle: 0.45,
-        omega: 1.55,
+        omega: 2.6,
+        maxSpeedMult: 2.0, // controllable ceiling (0.5x – 2.5x)
         ambientWarmth: 1,
         hoveredCandle: -1,
         candles: [],
@@ -193,16 +194,18 @@ window.createChimesSim = function createChimesSim(shared) {
         state.ambientWarmth = chimes.ambientWarmth;
 
         // Lightweight stamped-brass carousel rotational physics
+        // Scales drag ceiling cleanly by maxSpeedMult so 2.0× doubles steady-state RPM
+        const speedMult = Math.max(0.4, Math.min(3.0, chimes.maxSpeedMult || 2.0));
         const pitchRad = (state.bladePitchDeg * Math.PI) / 180;
         const pitchFactor = Math.sin(2 * pitchRad) * (0.88 + 0.12 * Math.cos(pitchRad));
         const updraftWave = 0.72 + 0.28 * softNoise(t * 0.25 + 0.4);
         const plumeAlignment = Math.max(0.32, (1 - windSpeed * 0.52) * updraftWave);
         const turbulence = softNoise(t * 1.6) * 0.14 * (0.12 + windSpeed * 1.9);
 
-        const inertia = 1.65;
+        const inertia = 1.65 / Math.sqrt(speedMult);
         const torqueDrive = totalHeat * 0.58 * pitchFactor * plumeAlignment;
-        const viscousDrag = 0.64 * chimes.omega;
-        const quadDrag = 0.22 * Math.abs(chimes.omega) * chimes.omega;
+        const viscousDrag = (0.64 / speedMult) * chimes.omega;
+        const quadDrag = (0.22 / (speedMult * speedMult)) * Math.abs(chimes.omega) * chimes.omega;
         const coulomb = Math.abs(chimes.omega) > 0.008 ? 0.06 * Math.sign(chimes.omega) : 0;
 
         chimes.omega += ((torqueDrive - viscousDrag - quadDrag - coulomb + turbulence * 0.28) / inertia) * dt;
@@ -216,19 +219,24 @@ window.createChimesSim = function createChimesSim(shared) {
         // Check if any rotating angel's striker crosses a hanging bell
         const twoPi = Math.PI * 2;
         const normMod = (a) => ((a % twoPi) + twoPi) % twoPi;
-        const speedRatio = Math.min(1, Math.abs(chimes.omega) / 2.8);
+        const absOmega = Math.abs(chimes.omega);
+        const speedRatio = Math.min(1, absOmega / 4.0);
+        // 0 at classic gentle pace -> 1 at fast ding-ding-ding-ding pace
+        const fastFactor = Math.max(0, Math.min(1, (absOmega - 1.55) / 2.2));
 
         for (const angel of chimes.angels) {
           // Gentle centrifugal/draft sway on suspended angels
-          const targetSway = Math.min(0.22, Math.abs(chimes.omega) * 0.06) * Math.sign(chimes.omega || 1);
+          const targetSway = Math.min(0.26, absOmega * 0.055) * Math.sign(chimes.omega || 1);
           angel.swayVel += ((targetSway - angel.sway) * 26 - angel.swayVel * 4.5) * dt;
           angel.sway += angel.swayVel * dt;
-          if (angel.strikeKick > 0) angel.strikeKick = Math.max(0, angel.strikeKick - dt * 4.2);
+          if (angel.strikeKick > 0) angel.strikeKick = Math.max(0, angel.strikeKick - dt * (4.2 + fastFactor * 2.0));
 
           // Damped pendulum physics for the hanging vertical striker wire
-          // Subtle backward lag from carousel rotation + lively oscillation after tapping a bell
-          const wireRest = -Math.min(0.18, Math.abs(chimes.omega) * 0.055) * Math.sign(chimes.omega || 1);
-          angel.wireSwingVel += ((wireRest - angel.wireSwing) * 42 - angel.wireSwingVel * 2.8) * dt;
+          // Slightly stiffer spring at high speed so the wire crisply tracks rapid bell taps
+          const wireRest = -Math.min(0.22, absOmega * 0.052) * Math.sign(chimes.omega || 1);
+          const wireK = 42 + fastFactor * 28;
+          const wireDamp = 2.8 + fastFactor * 0.6;
+          angel.wireSwingVel += ((wireRest - angel.wireSwing) * wireK - angel.wireSwingVel * wireDamp) * dt;
           angel.wireSwing = Math.max(-1.05, Math.min(1.05, angel.wireSwing + angel.wireSwingVel * dt));
 
           const prevA = normMod(chimes.prevAngle + angel.baseAngle - 0.18);
@@ -244,21 +252,25 @@ window.createChimesSim = function createChimesSim(shared) {
             }
             if (crossed) {
               const dir = chimes.omega >= 0 ? 1 : -1;
-              bell.swingVel += dir * (2.2 + speedRatio * 2.4);
+              // At fast pace, bells buzz with a tighter, brisker tap rather than a wide lazy sway
+              bell.swingVel += dir * (2.2 + speedRatio * 2.0 - fastFactor * 0.45);
               bell.ringPulse = 1.0;
               angel.strikeKick = 1.0;
               // Gentle rebound impulse so the striker wire subtly bounces inward off the bell rim
-              angel.wireSwingVel = -dir * (2.4 + speedRatio * 1.8);
-              playChimeBell(bell.index, speedRatio);
+              angel.wireSwingVel = -dir * (2.2 + speedRatio * 1.6);
+              playChimeBell(bell.index, speedRatio, fastFactor);
             }
           }
         }
 
-        // Bell pendulum decay & visual chime pulse
+        // Bell pendulum decay & visual chime pulse (higher frequency micro-shimmer at fast speed)
+        const bellK = 34 + fastFactor * 46;
+        const bellDamp = 2.6 + fastFactor * 1.2;
+        const pulseDecay = 1.15 + fastFactor * 0.7;
         for (const bell of chimes.bells) {
-          bell.swingVel += (-34 * bell.swing - 2.6 * bell.swingVel) * dt;
+          bell.swingVel += (-bellK * bell.swing - bellDamp * bell.swingVel) * dt;
           bell.swing += bell.swingVel * dt;
-          if (bell.ringPulse > 0) bell.ringPulse = Math.max(0, bell.ringPulse - dt * 1.15);
+          if (bell.ringPulse > 0) bell.ringPulse = Math.max(0, bell.ringPulse - dt * pulseDecay);
         }
 
         // Extinguished smoke wisps

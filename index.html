@@ -565,6 +565,19 @@
       <input id="draftSlider" type="range" min="0" max="100" step="1" value="15" />
     </div>
 
+    <div id="chimeSpeedGroup" class="control-group" style="display: none;">
+      <div class="control-label">
+        <label for="chimeSpeedSlider">Max Spin Speed</label>
+        <span id="chimeSpeedVal" class="val">2.0×</span>
+      </div>
+      <input id="chimeSpeedSlider" type="range" min="50" max="250" step="10" value="200" />
+      <div class="pitch-scale">
+        <span>0.5× Gentle</span>
+        <span>1.0× Classic</span>
+        <span>2.5× Fast</span>
+      </div>
+    </div>
+
     <div class="toggle-row">
       <label for="airflowToggle">Airflow Visualization</label>
       <label class="switch">
@@ -631,7 +644,7 @@
   </aside>
 
   <script src="pyramid.js?v=2"></script>
-  <script src="chimes.js?v=19"></script>
+  <script src="chimes.js?v=20"></script>
   <script>
     (() => {
       "use strict";
@@ -1046,20 +1059,23 @@
         src.start(now);
       }
 
-      function playChimeBell(bellIndex, speedRatio = 0.6) {
+      function playChimeBell(bellIndex, speedRatio = 0.6, fastFactor = 0) {
         if (!audio.initialized || !state.soundEnabled || !audio.ctx) return;
         if (audio.ctx.state === "suspended") return;
         const now = audio.ctx.currentTime;
         const bell = chimes.bells[bellIndex % chimes.bells.length];
-        const f0 = bell ? bell.pitchHz : 2093;
+        const baseF0 = bell ? bell.pitchHz : 2093;
+        // Subtle crisp lift & tighter decay at high spin speeds so rapid chimes stay articulate
+        const f0 = baseF0 * (1 + fastFactor * 0.014);
+        const decayScale = 1 - fastFactor * 0.34;
         const vel = Math.max(0.28, Math.min(1.0, 0.38 + speedRatio * 0.62));
 
         // Authentic delicate metallic bell partials (fundamental + harmonic shimmer)
         const partials = [
-          { ratio: 1.0, amp: 0.18 * vel, decay: 2.35, type: "sine" },
-          { ratio: 2.0, amp: 0.08 * vel, decay: 1.45, type: "sine" },
-          { ratio: 2.756, amp: 0.045 * vel, decay: 0.95, type: "triangle" },
-          { ratio: 4.07, amp: 0.025 * vel, decay: 0.55, type: "sine" },
+          { ratio: 1.0, amp: 0.18 * vel, decay: 2.35 * decayScale, type: "sine" },
+          { ratio: 2.0, amp: 0.08 * vel, decay: 1.45 * decayScale, type: "sine" },
+          { ratio: 2.756, amp: (0.045 + fastFactor * 0.018) * vel, decay: 0.95 * decayScale, type: "triangle" },
+          { ratio: 4.07, amp: (0.025 + fastFactor * 0.015) * vel, decay: 0.55 * decayScale, type: "sine" },
         ];
         for (const pt of partials) {
           const osc = audio.ctx.createOscillator();
@@ -1166,6 +1182,9 @@
       const pitchVal = document.getElementById("pitchVal");
       const draftSlider = document.getElementById("draftSlider");
       const draftVal = document.getElementById("draftVal");
+      const chimeSpeedGroup = document.getElementById("chimeSpeedGroup");
+      const chimeSpeedSlider = document.getElementById("chimeSpeedSlider");
+      const chimeSpeedVal = document.getElementById("chimeSpeedVal");
       const airflowToggle = document.getElementById("airflowToggle");
       const particlesToggle = document.getElementById("particlesToggle");
       const zoomSlider = document.getElementById("zoomSlider");
@@ -1237,6 +1256,9 @@
           ? "Angel Chimes — Engelspiel / Änglaspel"
           : "Weihnachtspyramide — Wooden Christmas Pyramid";
         chimeCandlesRow.classList.toggle("visible", isChimes);
+        if (chimeSpeedGroup) {
+          chimeSpeedGroup.style.display = isChimes ? "block" : "none";
+        }
 
         if (updateUrl) {
           try {
@@ -1380,6 +1402,12 @@
         const val = Number(draftSlider.value);
         state.draft = val / 100;
         draftVal.textContent = `${val}%`;
+      });
+
+      chimeSpeedSlider.addEventListener("input", () => {
+        const mult = Number(chimeSpeedSlider.value) / 100;
+        chimes.maxSpeedMult = mult;
+        chimeSpeedVal.textContent = `${mult.toFixed(1)}×`;
       });
 
       airflowToggle.addEventListener("change", () => {
