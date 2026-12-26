@@ -292,12 +292,14 @@ window.createChimesSim = function createChimesSim(shared) {
             }
             if (crossed) {
               const dir = chimes.omega >= 0 ? 1 : -1;
-              // At fast pace, bells buzz with a tighter, brisker tap rather than a wide lazy sway
-              bell.swingVel += dir * (2.2 + speedRatio * 2.0 - fastFactor * 0.45);
-              bell.ringPulse = 1.0;
-              angel.strikeKick = 1.0;
-              // Gentle rebound impulse so the striker wire subtly bounces inward off the bell rim
-              angel.wireSwingVel = -dir * (2.2 + speedRatio * 1.6);
+              // Impact energy drops smoothly as rotation slows so bells & chimes react gently
+              const impact = Math.pow(speedRatio, 1.35);
+              // At fast pace, bells buzz with a tighter, brisker tap; at slow pace, barely a nudge
+              bell.swingVel += dir * ((0.12 + impact * 3.4) * (1 - fastFactor * 0.14));
+              bell.ringPulse = Math.max(bell.ringPulse, 0.14 + impact * 0.86);
+              angel.strikeKick = Math.max(angel.strikeKick, 0.12 + impact * 0.88);
+              // Rebound impulse scales with speed so slow passes barely deflect the striker wire
+              angel.wireSwingVel = -dir * (0.18 + impact * 3.6);
               playChimeBell(bell.index, speedRatio, fastFactor);
             }
           }

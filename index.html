@@ -658,7 +658,7 @@
   </aside>
 
   <script src="pyramid.js?v=2"></script>
-  <script src="chimes.js?v=21"></script>
+  <script src="chimes.js?v=22"></script>
   <script>
     (() => {
       "use strict";
@@ -1082,14 +1082,19 @@
         // Subtle crisp lift & tighter decay at high spin speeds so rapid chimes stay articulate
         const f0 = baseF0 * (1 + fastFactor * 0.014);
         const decayScale = 1 - fastFactor * 0.34;
-        const vel = Math.max(0.28, Math.min(1.0, 0.38 + speedRatio * 0.62));
+        // Smooth loudness curve: delicate whisper when creeping, crisp ring when spinning fast
+        const clampedSpeed = Math.max(0, Math.min(1, speedRatio));
+        const impact = Math.pow(clampedSpeed, 1.4);
+        const vel = Math.max(0.03, Math.min(1.0, 0.04 + impact * 0.96));
+        const shimmerMix = 0.35 + 0.65 * impact;
+        const attack = 0.004 + (1 - impact) * 0.008;
 
         // Authentic delicate metallic bell partials (fundamental + harmonic shimmer)
         const partials = [
           { ratio: 1.0, amp: 0.18 * vel, decay: 2.35 * decayScale, type: "sine" },
           { ratio: 2.0, amp: 0.08 * vel, decay: 1.45 * decayScale, type: "sine" },
-          { ratio: 2.756, amp: (0.045 + fastFactor * 0.018) * vel, decay: 0.95 * decayScale, type: "triangle" },
-          { ratio: 4.07, amp: (0.025 + fastFactor * 0.015) * vel, decay: 0.55 * decayScale, type: "sine" },
+          { ratio: 2.756, amp: (0.045 + fastFactor * 0.018) * vel * shimmerMix, decay: 0.95 * decayScale, type: "triangle" },
+          { ratio: 4.07, amp: (0.025 + fastFactor * 0.015) * vel * shimmerMix, decay: 0.55 * decayScale, type: "sine" },
         ];
         for (const pt of partials) {
           const osc = audio.ctx.createOscillator();
@@ -1097,7 +1102,7 @@
           osc.type = pt.type;
           osc.frequency.setValueAtTime(f0 * pt.ratio, now);
           gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.linearRampToValueAtTime(pt.amp, now + 0.004);
+          gain.gain.linearRampToValueAtTime(pt.amp, now + attack);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + pt.decay);
           osc.connect(gain);
           gain.connect(audio.master);
